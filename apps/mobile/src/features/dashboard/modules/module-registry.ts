@@ -232,14 +232,14 @@ export const MODULE_REGISTRY: Record<DashboardModuleId, ModuleDefinition> = {
   },
   /**
    * DAS-REV-32 §9: «Nella Dashboard Society integra Gruppi nella sezione
-   * Messaggi e comunicazioni.» La riga deriva dall’accesso amministrativo
-   * (`groups_view`), mai dall’essere membri di un gruppo. Nessuna preview,
-   * unread o badge: la Dashboard non diventa una seconda Inbox. La riga
-   * Comunicazioni non esiste ancora (DAS-REV-36) e non viene disegnata.
+   * Messaggi e comunicazioni.» Ogni riga deriva dall’accesso amministrativo
+   * (`groups_view`, `communications_view` — DAS-REV-36 §19), mai
+   * dall’essere membri di un gruppo o destinatari di un avviso. Nessuna
+   * preview, unread o badge: la Dashboard non diventa una seconda Inbox.
    */
   society_messaging: {
-    capabilitiesAll: ["groups_view"],
-    capabilitiesAny: [],
+    capabilitiesAll: [],
+    capabilitiesAny: ["groups_view", "communications_view"],
     countsAsContent: false,
     emptyPolicy: "hide",
     feature: "society_groups",

@@ -4,10 +4,6 @@
   dall'ultimo messaggio ordinario di una PERSON.
 */
 import { GROUPS_COPY } from "../dashboard/groups/groups-copy";
-import type {
-  CommunicationCategory,
-  CommunicationSummary,
-} from "./communications-service";
 import { formatSystemEvent, GROUP_CHAT_COPY } from "./group-chat-presentation";
 import { sharedMessagePreview } from "../share/share-presentation";
 import type { InboxConversation } from "./messaging-service";
@@ -20,7 +16,6 @@ export const INBOX_COPY = {
 } as const;
 
 export type ChatFilter = "all" | "direct" | "group" | "unread";
-export type CommunicationFilter = "all" | CommunicationCategory | "unread";
 
 /**
  * DAS-REV-34 §13: un gruppo globalmente ARCHIVED resta nelle liste Tutti/Gruppi
@@ -202,21 +197,6 @@ export function buildConversationPreview(
   return body;
 }
 
-export function filterCommunications(
-  list: CommunicationSummary[],
-  filter: CommunicationFilter,
-): CommunicationSummary[] {
-  if (filter === "all") {
-    return list;
-  }
-
-  if (filter === "unread") {
-    return list.filter((item) => !item.is_read);
-  }
-
-  return list.filter((item) => item.category === filter);
-}
-
 export function matchesConversationQuery(
   conversation: InboxConversation,
   query: string,
@@ -229,52 +209,22 @@ export function matchesConversationQuery(
   );
 }
 
-export function matchesCommunicationQuery(
-  communication: CommunicationSummary,
-  query: string,
-): boolean {
-  const needle = query.toLowerCase();
-
-  return (
-    communication.sender_name.toLowerCase().includes(needle) ||
-    communication.title.toLowerCase().includes(needle) ||
-    communication.preview.toLowerCase().includes(needle)
-  );
-}
-
-export function buildSearchSections(
+/**
+ * Ricerca della tab Chat (DAS-REV-36 §12, QA-013): solo conversazioni. Le
+ * Comunicazioni hanno la propria ricerca server, nella loro tab: i dataset non
+ * si fondono.
+ */
+export function searchConversations(
   conversations: InboxConversation[],
-  communications: CommunicationSummary[],
   query: string,
-): {
-  chatResults: InboxConversation[];
-  communicationResults: CommunicationSummary[];
-} {
+): InboxConversation[] {
   const trimmed = query.trim();
 
   if (trimmed.length < 2) {
-    return { chatResults: [], communicationResults: [] };
+    return [];
   }
 
-  return {
-    chatResults: conversations.filter((item) =>
-      matchesConversationQuery(item, trimmed),
-    ),
-    communicationResults: communications.filter((item) =>
-      matchesCommunicationQuery(item, trimmed),
-    ),
-  };
-}
-
-const CATEGORY_LABELS: Record<CommunicationCategory, string> = {
-  eventi: "Evento",
-  societa: "Società",
-  squadra: "Squadra",
-  store: "Store",
-};
-
-export function categoryLabel(category: CommunicationCategory): string {
-  return CATEGORY_LABELS[category];
+  return conversations.filter((item) => matchesConversationQuery(item, trimmed));
 }
 
 export const CHAT_FILTERS: { label: string; value: ChatFilter }[] = [
@@ -284,14 +234,3 @@ export const CHAT_FILTERS: { label: string; value: ChatFilter }[] = [
   { label: "Non letti", value: "unread" },
 ];
 
-export const COMMUNICATION_FILTERS: {
-  label: string;
-  value: CommunicationFilter;
-}[] = [
-  { label: "Tutte", value: "all" },
-  { label: "Società", value: "societa" },
-  { label: "Squadra", value: "squadra" },
-  { label: "Store", value: "store" },
-  { label: "Eventi", value: "eventi" },
-  { label: "Non lette", value: "unread" },
-];

@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 
-import { colors, sizes, spacing } from "../../../theme/tokens";
+import { colors, radius, sizes, spacing } from "../../../theme/tokens";
 import { AppText } from "../../../ui";
 
 /*
@@ -9,6 +9,9 @@ import { AppText } from "../../../ui";
   basso contrasto); a 320 px o con testo grande l'etichetta si tronca dentro la
   sua metà invece di uscire dallo schermo, e cresce al massimo fino a
   sizes.chromeMaxFontScale come le altre etichette di chrome.
+  DAS-REV-36 §18, §25 (screen 01, 05): il counter è una pill accanto
+  all'etichetta, fuori dal testo troncabile — a 320 px «COMUNICAZIONI · 2»
+  perdeva proprio il numero. Lo screen reader lo sente nell'etichetta del tab.
 */
 export type InboxTab = "chat" | "comunicazioni";
 
@@ -35,11 +38,11 @@ export function InboxTabBar({
       {TABS.map((tab) => {
         const isActive = tab.value === activeTab;
         const count = tab.value === "chat" ? chatCount : comunicazioniCount;
-        const label = count > 0 ? `${tab.label} · ${count}` : tab.label;
+        const a11yLabel = count > 0 ? `${tab.label} · ${count}` : tab.label;
 
         return (
           <Pressable
-            accessibilityLabel={label}
+            accessibilityLabel={a11yLabel}
             accessibilityRole="tab"
             accessibilityState={{ selected: isActive }}
             key={tab.value}
@@ -58,8 +61,19 @@ export function InboxTabBar({
               style={styles.label}
               variant="overline"
             >
-              {label}
+              {tab.label}
             </AppText>
+            {count > 0 ? (
+              <View style={[styles.counter, isActive ? styles.counterActive : null]}>
+                <AppText
+                  color={isActive ? "accent" : "neutralMuted"}
+                  maxFontSizeMultiplier={sizes.chromeMaxFontScale}
+                  variant="chipLabel"
+                >
+                  {count}
+                </AppText>
+              </View>
+            ) : null}
           </Pressable>
         );
       })}
@@ -90,5 +104,17 @@ const styles = StyleSheet.create({
   label: {
     flexShrink: 1,
     marginTop: 1,
+  },
+  counter: {
+    alignItems: "center",
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radius.full,
+    flexShrink: 0,
+    justifyContent: "center",
+    minWidth: 20,
+    paddingHorizontal: spacing[6],
+  },
+  counterActive: {
+    backgroundColor: colors.accentSoft,
   },
 });

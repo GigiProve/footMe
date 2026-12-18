@@ -367,11 +367,14 @@ describe("helper correttivo — §30", () => {
   });
 
   it("constraintHelper: disponibile → null", () => {
+    // Orologio fisso come negli altri casi: senza, il test scadeva il 2026-11-30.
+    const now = new Date(2026, 10, 6);
     const result = constraintHelper({
       availability: "available",
       completedUses: 5,
       expiresOn: "2026-11-30",
       maxRedemptions: 20,
+      now,
     });
     expect(result).toBeNull();
   });

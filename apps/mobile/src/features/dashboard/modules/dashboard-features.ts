@@ -77,8 +77,10 @@ export const DASHBOARD_FEATURES: Record<DashboardFeatureKey, FeatureConfig> = {
   society_selection_events: { available: true },
   /**
    * DAS-REV-32: Centro Gruppi, dettaglio amministrativo e wizard di
-   * creazione esistono su dati reali. La gestione successiva (DAS-REV-33),
-   * gli archivi e le Comunicazioni no: le loro CTA restano assenti.
+   * creazione esistono su dati reali. Anche la riga Comunicazioni del modulo
+   * «Messaggi e comunicazioni» (DAS-REV-36) dipende da questo modulo e dalla
+   * propria capability; il composer Comunicazioni (DAS-REV-37) non esiste e
+   * nessuna sua CTA viene disegnata.
    */
   society_groups: { available: true },
   /**

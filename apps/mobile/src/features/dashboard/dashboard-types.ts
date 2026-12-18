@@ -126,6 +126,11 @@ export const DASHBOARD_CAPABILITIES = [
   // delle due dà accesso alle conversazioni, che dipende dalla membership.
   "groups_view",
   "groups_create",
+  // DAS-REV-36 §10: consultare il Centro Comunicazioni (contenuto e allegati)
+  // e, separatamente, il riepilogo Letture. Lo scope di squadra copre solo
+  // gli avvisi interamente dentro le sue squadre: lo decide il server.
+  "communications_view",
+  "communications_reads_view",
   // HOM-12 §11–§12: bloccare un profilo COME la Società è un potere esplicito, mai
   // implicito nell'essere amministratore. Il titolare lo ha di suo (D3); il controllo
   // «Bloccare profili» del catalogo DAS-REV-14 lo concede ad altri (il client invia

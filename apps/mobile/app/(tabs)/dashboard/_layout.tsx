@@ -102,6 +102,10 @@ export default function DashboardLayout() {
             bottom navigation, in app/group-info/ (con ?origin=dashboard),
             condivisi con l'ingresso da Messaggi. */}
         <Stack.Screen name="groups/archived" />
+        {/* DAS-REV-36 §12: il Centro Comunicazioni è una pagina della Dashboard
+            (bottom navigation, Dashboard selezionata). Il dettaglio
+            amministrativo è focalizzato, in app/society-communications/. */}
+        <Stack.Screen name="communications/index" />
         <Stack.Screen name="people/index" />
         <Stack.Screen name="people/[profileId]" />
         {/* DAS-REV-22 §11: «Bottom navigation canonica Home | Cerca |

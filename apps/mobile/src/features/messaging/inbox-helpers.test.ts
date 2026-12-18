@@ -1,23 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import type { CommunicationSummary } from "./communications-service";
 import {
   buildConversationPreview,
-  buildSearchSections,
-  categoryLabel,
   CHAT_FILTERS,
-  COMMUNICATION_FILTERS,
   conversationMetaLabel,
   conversationRowA11yLabel,
   conversationStatusLabel,
   emptyConversationsLabel,
-  filterCommunications,
   filterConversations,
   inboxUnreadCount,
   isArchivedGroup,
-  matchesCommunicationQuery,
   matchesConversationQuery,
   messagesTabA11yLabel,
+  searchConversations,
 } from "./inbox-helpers";
 import type { InboxConversation } from "./messaging-service";
 
@@ -58,39 +53,6 @@ const groupConversation: InboxConversation = {
 };
 
 const conversations: InboxConversation[] = [directConversation, groupConversation];
-
-const societaCommunication: CommunicationSummary = {
-  communication_id: "com-1",
-  category: "societa",
-  title: "Assemblea soci",
-  preview: "Convocazione assemblea annuale",
-  sender_club_id: "club-1",
-  sender_name: "ASD ProLink",
-  sender_logo_url: null,
-  cta_label: null,
-  cta_url: null,
-  published_at: "2026-07-01T09:00:00.000Z",
-  is_read: true,
-};
-
-const eventiCommunication: CommunicationSummary = {
-  communication_id: "com-2",
-  category: "eventi",
-  title: "Torneo estivo",
-  preview: "Iscrizioni aperte al torneo",
-  sender_club_id: "club-1",
-  sender_name: "ASD ProLink",
-  sender_logo_url: null,
-  cta_label: "Iscriviti",
-  cta_url: "https://example.com",
-  published_at: "2026-07-05T09:00:00.000Z",
-  is_read: false,
-};
-
-const communications: CommunicationSummary[] = [
-  societaCommunication,
-  eventiCommunication,
-];
 
 describe("filterConversations", () => {
   it("returns all conversations for 'all'", () => {
@@ -267,29 +229,6 @@ describe("conversationStatusLabel (DAS-REV-33 §21)", () => {
   });
 });
 
-describe("filterCommunications", () => {
-  it("returns all communications for 'all'", () => {
-    expect(filterCommunications(communications, "all")).toEqual(communications);
-  });
-
-  it("filters by category", () => {
-    expect(filterCommunications(communications, "societa")).toEqual([
-      societaCommunication,
-    ]);
-    expect(filterCommunications(communications, "eventi")).toEqual([
-      eventiCommunication,
-    ]);
-    expect(filterCommunications(communications, "squadra")).toEqual([]);
-    expect(filterCommunications(communications, "store")).toEqual([]);
-  });
-
-  it("filters unread communications", () => {
-    expect(filterCommunications(communications, "unread")).toEqual([
-      eventiCommunication,
-    ]);
-  });
-});
-
 describe("matchesConversationQuery", () => {
   it("matches on display title case-insensitively", () => {
     expect(matchesConversationQuery(directConversation, "mario")).toBe(true);
@@ -307,60 +246,15 @@ describe("matchesConversationQuery", () => {
   });
 });
 
-describe("matchesCommunicationQuery", () => {
-  it("matches sender name, title, and preview case-insensitively", () => {
-    expect(matchesCommunicationQuery(societaCommunication, "prolink")).toBe(
-      true,
-    );
-    expect(matchesCommunicationQuery(societaCommunication, "ASSEMBLEA")).toBe(
-      true,
-    );
-    expect(matchesCommunicationQuery(eventiCommunication, "iscrizioni")).toBe(
-      true,
-    );
-  });
-
-  it("returns false when nothing matches", () => {
-    expect(matchesCommunicationQuery(societaCommunication, "xyz")).toBe(false);
-  });
-});
-
-describe("buildSearchSections", () => {
-  it("returns empty arrays when the query is shorter than two characters", () => {
-    expect(buildSearchSections(conversations, communications, "")).toEqual({
-      chatResults: [],
-      communicationResults: [],
-    });
-    expect(buildSearchSections(conversations, communications, "m")).toEqual({
-      chatResults: [],
-      communicationResults: [],
-    });
-    expect(buildSearchSections(conversations, communications, "  ")).toEqual({
-      chatResults: [],
-      communicationResults: [],
-    });
-  });
-
-  it("returns matching chat and communication results for a valid query", () => {
-    const result = buildSearchSections(conversations, communications, "prolink");
-
-    expect(result.chatResults).toEqual([]);
-    expect(result.communicationResults).toEqual(communications);
+describe("searchConversations (DAS-REV-36 QA-013: niente Comunicazioni nella ricerca Chat)", () => {
+  it("returns nothing when the query is shorter than two characters", () => {
+    expect(searchConversations(conversations, "")).toEqual([]);
+    expect(searchConversations(conversations, "m")).toEqual([]);
+    expect(searchConversations(conversations, "  ")).toEqual([]);
   });
 
   it("trims the query before matching", () => {
-    const result = buildSearchSections(conversations, communications, "  mario  ");
-
-    expect(result.chatResults).toEqual([directConversation]);
-  });
-});
-
-describe("categoryLabel", () => {
-  it("maps each category to its Italian label", () => {
-    expect(categoryLabel("societa")).toBe("Società");
-    expect(categoryLabel("squadra")).toBe("Squadra");
-    expect(categoryLabel("store")).toBe("Store");
-    expect(categoryLabel("eventi")).toBe("Evento");
+    expect(searchConversations(conversations, "  mario  ")).toEqual([directConversation]);
   });
 });
 
@@ -371,17 +265,6 @@ describe("filter chip definitions", () => {
       { label: "Diretti", value: "direct" },
       { label: "Gruppi", value: "group" },
       { label: "Non letti", value: "unread" },
-    ]);
-  });
-
-  it("exposes the expected communication filter chips", () => {
-    expect(COMMUNICATION_FILTERS).toEqual([
-      { label: "Tutte", value: "all" },
-      { label: "Società", value: "societa" },
-      { label: "Squadra", value: "squadra" },
-      { label: "Store", value: "store" },
-      { label: "Eventi", value: "eventi" },
-      { label: "Non lette", value: "unread" },
     ]);
   });
 });

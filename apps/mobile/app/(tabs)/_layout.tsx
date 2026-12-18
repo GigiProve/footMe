@@ -9,7 +9,7 @@ import { usePendingAuthTarget } from "../../src/features/auth/use-pending-auth-t
 import { useSession } from "../../src/features/auth/use-session";
 import { messagesTabA11yLabel } from "../../src/features/messaging/inbox-helpers";
 import { MESSAGING_QK } from "../../src/features/messaging/messaging-keys";
-import { fetchMessagesBadgeCount } from "../../src/features/messaging/messaging-service";
+import { fetchMessagesAttention } from "../../src/features/messaging/messaging-service";
 import { useMessagingReconciliation } from "../../src/features/messaging/use-messaging-reconciliation";
 import { usePendingSocietyInvite } from "../../src/features/network/use-pending-society-invite";
 import { usePendingAdminInvite } from "../../src/features/dashboard/admins/use-pending-admin-invite";
@@ -53,10 +53,12 @@ export default function TabsLayout() {
     con almeno un non letto + comunicazioni non lette), non la somma delle righe
     caricate dalla pagina o dalle tab aperte. Si rilegge a focus dell'Inbox, a
     ritorno in foreground, a lettura di una chat e a ogni cambio di mute.
+    DAS-REV-36 §18: la stessa query alimenta il counter della tab Comunicazioni
+    (`communicationUnits`), così badge e counter non possono divergere.
   */
   const badgeQuery = useQuery({
     enabled: !!profileId,
-    queryFn: fetchMessagesBadgeCount,
+    queryFn: fetchMessagesAttention,
     queryKey: MESSAGING_QK.badge(profileId),
   });
 
@@ -90,7 +92,7 @@ export default function TabsLayout() {
   // ricordato prima di rimandare al login (o all'onboarding).
   usePendingAuthTarget(isReadyForInvites);
 
-  const unreadThreadsCount = profileId ? (badgeQuery.data ?? 0) : 0;
+  const unreadThreadsCount = profileId ? (badgeQuery.data?.total ?? 0) : 0;
 
   // HOM-15 §293: login e onboarding li impone la guardia comune del layout
   // radice (`SessionGuard`), che ricorda anche il target (§297). Qui solo

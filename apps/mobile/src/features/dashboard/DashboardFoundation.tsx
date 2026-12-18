@@ -98,7 +98,7 @@ import {
   trackPriorityTap,
   trackSelectorOpened,
 } from "./dashboard-analytics";
-import type { DashboardIdentity } from "./dashboard-types";
+import { hasCapability, type DashboardIdentity } from "./dashboard-types";
 import { DASHBOARD_QK } from "./dashboard-keys";
 import { useDashboardCache } from "./cache/use-dashboard-cache";
 import { STALE_MS } from "./cache/freshness-policy";
@@ -149,6 +149,8 @@ import {
   shouldAutoRetry,
   BACKOFF_BASE_MS,
 } from "./state/retry-policy";
+import { COMMUNICATIONS_COPY } from "../communications/communications-copy";
+import { COMMUNICATIONS_HREFS } from "../communications/communications-routes";
 import { GROUPS_COPY } from "./groups/groups-copy";
 import { GROUPS_HREFS } from "./groups/groups-routes";
 import { useAccessWindow } from "./state/use-access-window";
@@ -2273,23 +2275,41 @@ function ModuleRenderer({
 
     case "society_messaging": {
       /**
-       * DAS-REV-32 §9: una sola riga, Gruppi, con la descrizione della task.
-       * Nessun conteggio, nessuna preview di messaggi.
+       * DAS-REV-32 §9, DAS-REV-36 §19: Gruppi e Comunicazioni, ciascuna
+       * riga con la propria capability. Nessun conteggio, nessuna preview,
+       * nessun unread: il badge Messaggi resta della shell.
        */
+      const items: AreaRowItem[] = [];
+
+      if (hasCapability(identity, "groups_view")) {
+        items.push({
+          count: null,
+          icon: "people-outline",
+          id: "groups",
+          onPress: () => onNavigate(moduleId, GROUPS_HREFS.center()),
+          subtitle: GROUPS_COPY.dashboardRowBody,
+          title: GROUPS_COPY.dashboardRowTitle,
+        });
+      }
+
+      if (hasCapability(identity, "communications_view")) {
+        items.push({
+          count: null,
+          icon: "megaphone-outline",
+          id: "communications",
+          onPress: () => onNavigate(moduleId, COMMUNICATIONS_HREFS.center()),
+          subtitle: COMMUNICATIONS_COPY.dashboardRowBody,
+          title: COMMUNICATIONS_COPY.dashboardRowTitle,
+        });
+      }
+
+      if (items.length === 0) {
+        return null;
+      }
+
       return (
         <DashboardSection title={title}>
-          <DashboardAreaRows
-            items={[
-              {
-                count: null,
-                icon: "people-outline",
-                id: "groups",
-                onPress: () => onNavigate(moduleId, GROUPS_HREFS.center()),
-                subtitle: GROUPS_COPY.dashboardRowBody,
-                title: GROUPS_COPY.dashboardRowTitle,
-              },
-            ]}
-          />
+          <DashboardAreaRows items={items} />
         </DashboardSection>
       );
     }

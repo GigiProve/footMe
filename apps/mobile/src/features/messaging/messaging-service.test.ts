@@ -7,7 +7,7 @@ import {
   fetchDirectConversationMeta,
   fetchGroupConversationMeta,
   fetchInboxConversations,
-  fetchMessagesBadgeCount,
+  fetchMessagesAttention,
   getChatMediaSignedUrl,
   markInboxAllRead,
   openDirectConversation,
@@ -581,32 +581,47 @@ describe("acknowledgeConversationRead (DAS-REV-34 §11)", () => {
   });
 });
 
-describe("fetchMessagesBadgeCount (DAS-REV-34 §10)", () => {
+describe("fetchMessagesAttention (DAS-REV-34 §10, DAS-REV-36 §18)", () => {
   beforeEach(() => {
     rpcMock.mockReset();
   });
 
-  it("returns the server total, not a client-side sum", async () => {
+  it("returns the server units (5 = 3 Chat + 2 Comunicazioni), not a client-side sum", async () => {
+    rpcMock.mockResolvedValue({
+      data: { communication_units: 2, conversation_units: 3, total: 5 },
+      error: null,
+    });
+    await expect(fetchMessagesAttention()).resolves.toEqual({
+      communicationUnits: 2,
+      conversationUnits: 3,
+      total: 5,
+    });
+
     rpcMock.mockResolvedValue({
       data: { communication_units: 0, conversation_units: 3, total: 3 },
       error: null,
     });
 
-    await expect(fetchMessagesBadgeCount()).resolves.toBe(3);
+    await expect(fetchMessagesAttention()).resolves.toEqual({
+      communicationUnits: 0,
+      conversationUnits: 3,
+      total: 3,
+    });
     expect(rpcMock).toHaveBeenCalledWith("fetch_messages_badge_count");
   });
 
-  it("is zero for an empty or malformed payload, never negative", async () => {
+  it("never reports negative units; an empty payload is unknown, not zero", async () => {
+    /* DAS-REV-36 §18: payload vuoto = ignoto (nessun badge), non zero confermato. */
     rpcMock.mockResolvedValue({ data: null, error: null });
-    await expect(fetchMessagesBadgeCount()).resolves.toBe(0);
+    await expect(fetchMessagesAttention()).rejects.toThrow("MESSAGES_ATTENTION_UNKNOWN");
 
-    rpcMock.mockResolvedValue({ data: { total: -2 }, error: null });
-    await expect(fetchMessagesBadgeCount()).resolves.toBe(0);
+    rpcMock.mockResolvedValue({ data: { communication_units: -1, total: -2 }, error: null });
+    await expect(fetchMessagesAttention()).resolves.toMatchObject({ communicationUnits: 0, total: 0 });
   });
 
   it("throws on error instead of reporting zero unread", async () => {
     rpcMock.mockResolvedValue({ data: null, error: new Error("boom") });
 
-    await expect(fetchMessagesBadgeCount()).rejects.toThrow("boom");
+    await expect(fetchMessagesAttention()).rejects.toThrow("boom");
   });
 });

@@ -133,20 +133,37 @@ export async function acknowledgeConversationRead(input: {
 }
 
 /**
- * DAS-REV-34 §10: badge Messaggi calcolato dal server su tutto l'insieme
- * pertinente (conversazioni con almeno un non letto + comunicazioni non lette),
- * non dalla pagina caricata. Ritorna `total`.
+ * Attenzione Messaggi (DAS-REV-34 §10, DAS-REV-36 §18): un solo aggregato
+ * server per badge della bottom navigation e counter della tab Comunicazioni.
+ * Unità Chat = conversazioni con unread eleggibili; unità Comunicazioni =
+ * avvisi disponibili non letti della PERSON. Mai il raw count dei messaggi.
  */
-export async function fetchMessagesBadgeCount(): Promise<number> {
+export type MessagesAttention = {
+  communicationUnits: number;
+  conversationUnits: number;
+  total: number;
+};
+
+export async function fetchMessagesAttention(): Promise<MessagesAttention> {
   const { data, error } = await supabase.rpc("fetch_messages_badge_count");
 
   if (error) {
     throw error;
   }
 
-  const total = (data as { total?: unknown } | null)?.total;
+  /* §18: un payload vuoto è un conteggio ignoto, non uno zero confermato. */
+  if (!data || typeof data !== "object") {
+    throw new Error("MESSAGES_ATTENTION_UNKNOWN");
+  }
 
-  return typeof total === "number" && total > 0 ? total : 0;
+  const raw = data as Record<string, unknown>;
+  const count = (value: unknown) => (typeof value === "number" && value > 0 ? value : 0);
+
+  return {
+    communicationUnits: count(raw.communication_units),
+    conversationUnits: count(raw.conversation_units),
+    total: count(raw.total),
+  };
 }
 
 export async function sendMessage(input: {

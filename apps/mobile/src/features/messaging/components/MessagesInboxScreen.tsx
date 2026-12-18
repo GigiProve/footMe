@@ -19,14 +19,15 @@ import { AppText, Button, EmptyState, HeaderBell, ScreenHeader } from "../../../
 import { GROUPS_QK } from "../../dashboard/groups/groups-keys";
 import { GROUPS_HREFS } from "../../dashboard/groups/groups-routes";
 import { fetchGroupCreateContexts } from "../../dashboard/groups/groups-service";
-import {
-  fetchCommunications,
-  type CommunicationSummary,
-} from "../communications-service";
+import { COMMUNICATIONS_COPY } from "../../communications/communications-copy";
+import { tabCounterValue } from "../../communications/communications-presentation";
+import type { CommunicationFilter } from "../../communications/communications-types";
+import { CommunicationsInboxPane } from "../../communications/components/CommunicationsInboxPane";
 import { toMembershipPeriodChange } from "../group-chat-presentation";
 import { MESSAGING_QK } from "../messaging-keys";
 import {
   fetchInboxConversations,
+  fetchMessagesAttention,
   markInboxAllRead,
   subscribeToMyGroupPeriods,
   unsubscribeFromConversation,
@@ -34,19 +35,15 @@ import {
 } from "../messaging-service";
 import {
   buildConversationPreview,
-  buildSearchSections,
   conversationStatusLabel,
   emptyConversationsLabel,
-  filterCommunications,
   filterConversations,
   INBOX_COPY,
   inboxUnreadCount,
+  searchConversations,
   type ChatFilter,
-  type CommunicationFilter,
 } from "../inbox-helpers";
 import { ChatFilterChips } from "./ChatFilterChips";
-import { CommunicationFilterChips } from "./CommunicationFilterChips";
-import { CommunicationRow } from "./CommunicationRow";
 import { ConversationRow } from "./ConversationRow";
 import { InboxActionsSheet } from "./InboxActionsSheet";
 import { InboxSearchBar } from "./InboxSearchBar";
@@ -88,10 +85,16 @@ export function MessagesInboxScreen() {
     queryKey: MESSAGING_QK.inbox(profileId),
   });
 
-  const communicationsQuery = useQuery({
+  /*
+    DAS-REV-36 §18: il counter della tab Comunicazioni è l'aggregato server,
+    la stessa query (e la stessa chiave) del badge della bottom navigation:
+    non dipende dalla pagina caricata, dal filtro o dalla ricerca. Ignoto
+    (caricamento o errore senza dato) = nessun counter, mai uno 0 inventato.
+  */
+  const attentionQuery = useQuery({
     enabled: !!profileId,
-    queryFn: () => fetchCommunications(),
-    queryKey: MESSAGING_QK.communications(profileId),
+    queryFn: fetchMessagesAttention,
+    queryKey: MESSAGING_QK.badge(profileId),
   });
 
   // HOM-14 §5: il badge della campanella, non i Messaggi (§1: domini separati).
@@ -137,28 +140,26 @@ export function MessagesInboxScreen() {
   const markAllReadMutation = useMutation({
     mutationFn: markInboxAllRead,
     onSuccess: () => {
+      // DAS-REV-36: «Segna tutto come letto» non tocca più le Comunicazioni.
       queryClient.invalidateQueries({ queryKey: MESSAGING_QK.inbox(profileId) });
-      queryClient.invalidateQueries({ queryKey: MESSAGING_QK.communications(profileId) });
       queryClient.invalidateQueries({ queryKey: MESSAGING_QK.badge(profileId) });
     },
   });
 
   const conversations = conversationsQuery.data ?? [];
-  const communications = communicationsQuery.data ?? [];
   const chatCount = conversations.filter((item) => inboxUnreadCount(item) > 0).length;
-  const comunicazioniCount = communications.filter((item) => !item.is_read).length;
+  const comunicazioniCount = tabCounterValue(attentionQuery.data?.communicationUnits);
   /*
-    DAS-REV-35 §18: Chat e Comunicazioni sono domini separati: caricamento ed
-    errore seguono la sola query della tab attiva, così un errore delle
-    Comunicazioni non nasconde le chat caricate (e viceversa). Errore senza dati
-    da mostrare; con una cache valida resta la lista (refresh fallito = silenzioso).
+    DAS-REV-35 §18: Chat e Comunicazioni sono domini separati. Caricamento ed
+    errore qui sono quelli delle Chat; la tab Comunicazioni ha i suoi stati
+    (DAS-REV-36 §24) dentro `CommunicationsInboxPane`. Errore senza dati da
+    mostrare; con una cache valida resta la lista (refresh fallito = silenzioso).
   */
-  const activeQuery = activeTab === "chat" ? conversationsQuery : communicationsQuery;
-  const isLoading = activeQuery.isLoading;
-  const hasLoadError = activeQuery.isError && !activeQuery.data;
+  const isLoading = conversationsQuery.isLoading;
+  const hasLoadError = conversationsQuery.isError && !conversationsQuery.data;
 
   function handleRetry() {
-    void activeQuery.refetch();
+    void conversationsQuery.refetch();
   }
   const trimmedQuery = searchQuery.trim();
   const isSearching = trimmedQuery.length >= 2;
@@ -188,19 +189,11 @@ export function MessagesInboxScreen() {
     router.push(GROUPS_HREFS.create("messages", clubId) as never);
   }
 
-  function handleOpenCommunication(communication: CommunicationSummary) {
-    router.push({
-      params: { communicationId: communication.communication_id },
-      pathname: "/comunicazioni/[communicationId]",
-    });
-  }
-
+  /* DAS-REV-36 §12, QA-013: due dataset distinti, ricerche distinte. */
   const searchPlaceholder =
-    activeTab === "chat"
-      ? "Cerca messaggi, gruppi o comunicazioni..."
-      : "Cerca comunicazioni...";
+    activeTab === "chat" ? "Cerca messaggi o gruppi..." : COMMUNICATIONS_COPY.inboxSearchPlaceholder;
 
-  const isFullyEmpty = conversations.length === 0 && communications.length === 0;
+  const isChatEmpty = conversations.length === 0;
 
   return (
     <Screen>
@@ -209,6 +202,11 @@ export function MessagesInboxScreen() {
           action={
             <View style={styles.headerActions}>
               <HeaderBell count={unreadCount} onPress={() => router.push("/notifications")} />
+              {/* DAS-REV-36 §12: compose e ⋯ seguono l'azione reale della tab.
+                  In Comunicazioni non c'è un composer (DAS-REV-37) né un
+                  «Segna tutto come letto» (§17): nessun controllo. */}
+              {activeTab === "chat" ? (
+              <>
               <Pressable
                 accessibilityLabel="Nuova conversazione"
                 accessibilityRole="button"
@@ -226,6 +224,8 @@ export function MessagesInboxScreen() {
               >
                 <Ionicons color={colors.textNeutralMuted} name="ellipsis-horizontal" size={20} />
               </Pressable>
+              </>
+              ) : null}
             </View>
           }
           title="Messaggi"
@@ -234,7 +234,7 @@ export function MessagesInboxScreen() {
         <InboxTabBar
           activeTab={activeTab}
           chatCount={chatCount}
-          comunicazioniCount={comunicazioniCount}
+          comunicazioniCount={comunicazioniCount ?? 0}
           onTabChange={setActiveTab}
         />
 
@@ -242,7 +242,14 @@ export function MessagesInboxScreen() {
           <InboxSearchBar onQueryChange={setSearchQuery} placeholder={searchPlaceholder} />
         </View>
 
-        {isLoading ? (
+        {activeTab === "comunicazioni" ? (
+          <CommunicationsInboxPane
+            filter={communicationFilter}
+            onChangeFilter={setCommunicationFilter}
+            profileId={profileId}
+            query={trimmedQuery}
+          />
+        ) : isLoading ? (
           <InboxSkeleton />
         ) : hasLoadError ? (
           // DAS-REV-35 §18: un errore non è «Nessun messaggio»; retry locale, struttura intatta.
@@ -254,14 +261,12 @@ export function MessagesInboxScreen() {
           />
         ) : isSearching ? (
           <SearchResults
-            communications={communications}
             conversations={conversations}
-            onOpenCommunication={handleOpenCommunication}
             onOpenConversation={handleOpenConversation}
             query={searchQuery}
             viewerProfileId={profileId}
           />
-        ) : isFullyEmpty ? (
+        ) : isChatEmpty ? (
           <EmptyState
             action={
               <Button
@@ -274,20 +279,13 @@ export function MessagesInboxScreen() {
             icon="chatbubbles-outline"
             title="Nessun messaggio"
           />
-        ) : activeTab === "chat" ? (
+        ) : (
           <ChatTabContent
             conversations={conversations}
             filter={chatFilter}
             onChangeFilter={setChatFilter}
             onOpenConversation={handleOpenConversation}
             viewerProfileId={profileId}
-          />
-        ) : (
-          <CommunicationsTabContent
-            communications={communications}
-            filter={communicationFilter}
-            onChangeFilter={setCommunicationFilter}
-            onOpenCommunication={handleOpenCommunication}
           />
         )}
       </View>
@@ -356,63 +354,18 @@ function ChatTabContent({
   );
 }
 
-function CommunicationsTabContent({
-  communications,
-  filter,
-  onChangeFilter,
-  onOpenCommunication,
-}: {
-  communications: CommunicationSummary[];
-  filter: CommunicationFilter;
-  onChangeFilter: (filter: CommunicationFilter) => void;
-  onOpenCommunication: (communication: CommunicationSummary) => void;
-}) {
-  const filtered = filterCommunications(communications, filter);
-
-  return (
-    <View style={styles.tabContent}>
-      <CommunicationFilterChips onChange={onChangeFilter} value={filter} />
-      {filtered.length === 0 ? (
-        <AppText color="neutralMuted" style={styles.emptyCaption} variant="bodySm">
-          Nessuna comunicazione trovata
-        </AppText>
-      ) : (
-        <FlatList
-          data={filtered}
-          keyExtractor={(item) => item.communication_id}
-          renderItem={({ item }) => (
-            <CommunicationRow
-              communication={item}
-              onPress={() => onOpenCommunication(item)}
-            />
-          )}
-          style={styles.listContainer}
-        />
-      )}
-    </View>
-  );
-}
-
 function SearchResults({
-  communications,
   conversations,
-  onOpenCommunication,
   onOpenConversation,
   query,
   viewerProfileId,
 }: {
-  communications: CommunicationSummary[];
   conversations: InboxConversation[];
-  onOpenCommunication: (communication: CommunicationSummary) => void;
   onOpenConversation: (conversation: InboxConversation) => void;
   query: string;
   viewerProfileId: string;
 }) {
-  const { chatResults, communicationResults } = buildSearchSections(
-    conversations,
-    communications,
-    query,
-  );
+  const chatResults = searchConversations(conversations, query);
 
   return (
     <ScrollView contentContainerStyle={styles.searchResultsContent} style={styles.tabContent}>
@@ -445,26 +398,6 @@ function SearchResults({
         </View>
       )}
 
-      <View style={styles.sectionHeader}>
-        <AppText color="neutralMuted" variant="overline">
-          Risultati comunicazioni
-        </AppText>
-      </View>
-      {communicationResults.length === 0 ? (
-        <AppText color="neutralMuted" style={styles.emptyCaption} variant="bodySm">
-          Nessun risultato
-        </AppText>
-      ) : (
-        <View style={styles.listContainer}>
-          {communicationResults.map((communication) => (
-            <CommunicationRow
-              communication={communication}
-              key={communication.communication_id}
-              onPress={() => onOpenCommunication(communication)}
-            />
-          ))}
-        </View>
-      )}
     </ScrollView>
   );
 }
