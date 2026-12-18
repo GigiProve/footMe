@@ -155,6 +155,12 @@ describe("selezione (§18, §19)", () => {
     expect(showSelectAll({ query: "ri", teamId: "t", teamTotal: 3 })).toBe(false);
     expect(showSelectAll({ query: "", teamId: null, teamTotal: 3 })).toBe(false);
   });
+
+  it("Seleziona tutti sparisce appena il testo digitato non è vuoto, prima del debounce (DAS-REV-35 §9)", () => {
+    expect(showSelectAll({ query: "", rawQuery: "r", teamId: "t", teamTotal: 3 })).toBe(false);
+    expect(showSelectAll({ query: "", rawQuery: "  ", teamId: "t", teamTotal: 3 })).toBe(true);
+    expect(showSelectAll({ query: "", rawQuery: "", teamId: "t", teamTotal: 3 })).toBe(true);
+  });
 });
 
 describe("riepilogo (§20)", () => {

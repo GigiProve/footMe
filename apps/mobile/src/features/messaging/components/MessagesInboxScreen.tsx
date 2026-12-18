@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  ActivityIndicator,
   FlatList,
   Pressable,
   ScrollView,
@@ -15,7 +14,7 @@ import { Screen } from "../../../components/ui/screen";
 import { useSession } from "../../auth/use-session";
 import { useUnreadNotificationsCount } from "../../notifications/use-unread-notifications-count";
 import { formatRelativeTime } from "../../../lib/relative-time";
-import { colors, radius, spacing } from "../../../theme/tokens";
+import { colors, radius, sizes, spacing } from "../../../theme/tokens";
 import { AppText, Button, EmptyState, HeaderBell, ScreenHeader } from "../../../ui";
 import { GROUPS_QK } from "../../dashboard/groups/groups-keys";
 import { GROUPS_HREFS } from "../../dashboard/groups/groups-routes";
@@ -40,6 +39,7 @@ import {
   emptyConversationsLabel,
   filterCommunications,
   filterConversations,
+  INBOX_COPY,
   inboxUnreadCount,
   type ChatFilter,
   type CommunicationFilter,
@@ -50,6 +50,7 @@ import { CommunicationRow } from "./CommunicationRow";
 import { ConversationRow } from "./ConversationRow";
 import { InboxActionsSheet } from "./InboxActionsSheet";
 import { InboxSearchBar } from "./InboxSearchBar";
+import { InboxSkeleton } from "./InboxSkeleton";
 import { InboxTabBar, type InboxTab } from "./InboxTabBar";
 import { NewConversationSheet } from "./NewConversationSheet";
 
@@ -146,7 +147,19 @@ export function MessagesInboxScreen() {
   const communications = communicationsQuery.data ?? [];
   const chatCount = conversations.filter((item) => inboxUnreadCount(item) > 0).length;
   const comunicazioniCount = communications.filter((item) => !item.is_read).length;
-  const isLoading = conversationsQuery.isLoading || communicationsQuery.isLoading;
+  /*
+    DAS-REV-35 §18: Chat e Comunicazioni sono domini separati: caricamento ed
+    errore seguono la sola query della tab attiva, così un errore delle
+    Comunicazioni non nasconde le chat caricate (e viceversa). Errore senza dati
+    da mostrare; con una cache valida resta la lista (refresh fallito = silenzioso).
+  */
+  const activeQuery = activeTab === "chat" ? conversationsQuery : communicationsQuery;
+  const isLoading = activeQuery.isLoading;
+  const hasLoadError = activeQuery.isError && !activeQuery.data;
+
+  function handleRetry() {
+    void activeQuery.refetch();
+  }
   const trimmedQuery = searchQuery.trim();
   const isSearching = trimmedQuery.length >= 2;
 
@@ -203,7 +216,7 @@ export function MessagesInboxScreen() {
                 style={styles.actionsButton}
                 testID="inbox-new-conversation"
               >
-                <Ionicons color={colors.textMuted} name="create-outline" size={20} />
+                <Ionicons color={colors.textNeutralMuted} name="create-outline" size={20} />
               </Pressable>
               <Pressable
                 accessibilityLabel="Gestisci messaggi"
@@ -211,7 +224,7 @@ export function MessagesInboxScreen() {
                 onPress={() => setIsActionsSheetVisible(true)}
                 style={styles.actionsButton}
               >
-                <Ionicons color={colors.textMuted} name="ellipsis-horizontal" size={20} />
+                <Ionicons color={colors.textNeutralMuted} name="ellipsis-horizontal" size={20} />
               </Pressable>
             </View>
           }
@@ -230,9 +243,15 @@ export function MessagesInboxScreen() {
         </View>
 
         {isLoading ? (
-          <View style={styles.loadingWrapper}>
-            <ActivityIndicator color={colors.accent} />
-          </View>
+          <InboxSkeleton />
+        ) : hasLoadError ? (
+          // DAS-REV-35 §18: un errore non è «Nessun messaggio»; retry locale, struttura intatta.
+          <EmptyState
+            action={<Button label={INBOX_COPY.retry} onPress={handleRetry} variant="primary" />}
+            icon="cloud-offline-outline"
+            title={INBOX_COPY.loadError}
+            variant="error"
+          />
         ) : isSearching ? (
           <SearchResults
             communications={communications}
@@ -309,7 +328,7 @@ function ChatTabContent({
     <View style={styles.tabContent}>
       <ChatFilterChips onChange={onChangeFilter} value={filter} />
       {filtered.length === 0 ? (
-        <AppText color="muted" style={styles.emptyCaption} variant="bodySm">
+        <AppText color="neutralMuted" style={styles.emptyCaption} variant="bodySm">
           {emptyConversationsLabel(filter)}
         </AppText>
       ) : (
@@ -354,7 +373,7 @@ function CommunicationsTabContent({
     <View style={styles.tabContent}>
       <CommunicationFilterChips onChange={onChangeFilter} value={filter} />
       {filtered.length === 0 ? (
-        <AppText color="muted" style={styles.emptyCaption} variant="bodySm">
+        <AppText color="neutralMuted" style={styles.emptyCaption} variant="bodySm">
           Nessuna comunicazione trovata
         </AppText>
       ) : (
@@ -398,12 +417,12 @@ function SearchResults({
   return (
     <ScrollView contentContainerStyle={styles.searchResultsContent} style={styles.tabContent}>
       <View style={styles.sectionHeader}>
-        <AppText color="muted" variant="overline">
+        <AppText color="neutralMuted" variant="overline">
           Risultati chat
         </AppText>
       </View>
       {chatResults.length === 0 ? (
-        <AppText color="muted" style={styles.emptyCaption} variant="bodySm">
+        <AppText color="neutralMuted" style={styles.emptyCaption} variant="bodySm">
           Nessun risultato
         </AppText>
       ) : (
@@ -427,12 +446,12 @@ function SearchResults({
       )}
 
       <View style={styles.sectionHeader}>
-        <AppText color="muted" variant="overline">
+        <AppText color="neutralMuted" variant="overline">
           Risultati comunicazioni
         </AppText>
       </View>
       {communicationResults.length === 0 ? (
-        <AppText color="muted" style={styles.emptyCaption} variant="bodySm">
+        <AppText color="neutralMuted" style={styles.emptyCaption} variant="bodySm">
           Nessun risultato
         </AppText>
       ) : (
@@ -451,8 +470,12 @@ function SearchResults({
 }
 
 const styles = StyleSheet.create({
+  // DAS-REV-35 §21: target minimo 44×44 per i pulsanti icon-only.
   actionsButton: {
-    padding: spacing[4],
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: sizes.touchTarget,
+    minWidth: sizes.touchTarget,
   },
   container: {
     flex: 1,
@@ -473,10 +496,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     overflow: "hidden",
-  },
-  loadingWrapper: {
-    alignItems: "center",
-    paddingVertical: spacing[40],
   },
   sectionHeader: {
     backgroundColor: colors.surfaceMuted,

@@ -11,6 +11,8 @@ import { colors, spacing } from "../../../theme/tokens";
 import { AppText } from "../../../ui";
 import { GROUPS_COPY } from "../../dashboard/groups/groups-copy";
 
+const ICON_SIZE = 40;
+
 type GroupChatEmptyStateProps = {
   title: string;
 };
@@ -18,11 +20,11 @@ type GroupChatEmptyStateProps = {
 export function GroupChatEmptyState({ title }: GroupChatEmptyStateProps) {
   return (
     <View style={styles.root}>
-      <Ionicons color={colors.textMuted} name="chatbubbles-outline" size={40} />
-      <AppText align="center" variant="titleMd">
+      <Ionicons color={colors.textNeutralMuted} name="chatbubbles-outline" size={ICON_SIZE} />
+      <AppText align="center" color="neutral" variant="titleMd">
         {GROUPS_COPY.chatReadyTitle(title)}
       </AppText>
-      <AppText align="center" color="muted" variant="bodySm">
+      <AppText align="center" color="neutralMuted" variant="bodySm">
         {GROUPS_COPY.chatReadyBody}
       </AppText>
     </View>

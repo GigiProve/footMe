@@ -5,6 +5,9 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { colors, radius, sizes, spacing } from "../../../theme/tokens";
 import { ActionSheet } from "../../../ui";
 
+/** (44 − 36) / 2: l'area di tocco minima senza cambiare la resa del composer. */
+const COMPOSER_HIT_SLOP = 4;
+
 type ChatComposerProps = {
   /** DAS-REV-32 §25: nei GROUP la condivisione contatto non esiste (il server la rifiuta). */
   allowContactShare?: boolean;
@@ -52,6 +55,8 @@ export function ChatComposer({
         accessibilityRole="button"
         accessibilityState={{ disabled: blocked || isUploading }}
         disabled={blocked || isUploading}
+        // DAS-REV-35 §21: bottone da 36 con area di tocco ≥44.
+        hitSlop={COMPOSER_HIT_SLOP}
         onPress={() => setIsAttachSheetVisible(true)}
         style={styles.attachButton}
       >
@@ -81,6 +86,7 @@ export function ChatComposer({
         accessibilityRole="button"
         accessibilityState={{ disabled: !canSend }}
         disabled={!canSend}
+        hitSlop={COMPOSER_HIT_SLOP}
         onPress={onSend}
         style={[styles.sendButton, !canSend ? styles.sendButtonDisabled : null]}
       >

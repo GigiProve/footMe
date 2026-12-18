@@ -7,6 +7,7 @@ import {
   categoryLabel,
   CHAT_FILTERS,
   COMMUNICATION_FILTERS,
+  conversationMetaLabel,
   conversationRowA11yLabel,
   conversationStatusLabel,
   emptyConversationsLabel,
@@ -132,10 +133,43 @@ describe("buildConversationPreview", () => {
     expect(buildConversationPreview(directConversation, "me")).toBe("Ci vediamo domani");
   });
 
-  it("falls back to the empty prompt when there is no message", () => {
+  it("falls back to the empty prompt when a direct has no message", () => {
     expect(
-      buildConversationPreview({ ...groupConversation, last_message_body: null }, "me"),
+      buildConversationPreview({ ...directConversation, last_message_body: null }, "me"),
     ).toBe("Apri la chat per iniziare.");
+  });
+
+  describe("GROUP senza messaggi ordinari (DAS-REV-35 §13)", () => {
+    // Il server non manda più gli SYSTEM_EVENT come ultimo messaggio: body e kind arrivano null.
+    const noOrdinaryMessage: InboxConversation = {
+      ...groupConversation,
+      last_message_body: null,
+      last_message_kind: null,
+      last_message_sender_name: null,
+      last_message_sender_profile_id: null,
+      last_message_sent_at: null,
+      last_message_system_event_type: null,
+      last_message_system_payload: null,
+    };
+
+    it("usa la copy esistente dello stato vuoto della chat, senza prefisso mittente", () => {
+      expect(buildConversationPreview(noOrdinaryMessage, "me")).toBe("Ora puoi iniziare a scrivere al gruppo.");
+    });
+
+    it("un gruppo archiviato in sola lettura non invita a scrivere", () => {
+      expect(buildConversationPreview({ ...noOrdinaryMessage, group_status: "archived" }, "me")).toBe(
+        "Questo gruppo è archiviato.",
+      );
+    });
+
+    it("con un messaggio PERSON la preview è quella del messaggio, anche se esistono eventi più recenti", () => {
+      expect(
+        buildConversationPreview(
+          { ...groupConversation, last_message_system_event_type: null, last_message_system_payload: null },
+          "me",
+        ),
+      ).toBe("Coach Bianchi: Allenamento spostato");
+    });
   });
 
   describe("content shares (HOM-09 §288)", () => {
@@ -419,6 +453,31 @@ describe("DAS-REV-34 Inbox: mute, archiviati e Non letti", () => {
     expect(
       conversationRowA11yLabel({ isMuted: false, name: "Staff Primavera", statusLabel: "Archiviato", unreadCount: 0 }),
     ).toBe("Staff Primavera, archiviato");
+  });
+
+  it("la label di un GROUP dice «gruppo»; la DIRECT non dice mai «diretta» (DAS-REV-35 §14, §21)", () => {
+    expect(
+      conversationRowA11yLabel({ isGroup: true, isMuted: true, name: "Staff Primavera", unreadCount: 17 }),
+    ).toBe("Staff Primavera, gruppo, notifiche silenziose, 17 messaggi non letti");
+    expect(
+      conversationRowA11yLabel({
+        isGroup: true,
+        isMuted: false,
+        name: "Staff Primavera",
+        statusLabel: "Archiviato",
+        unreadCount: 0,
+      }),
+    ).toBe("Staff Primavera, gruppo, archiviato");
+    expect(conversationRowA11yLabel({ isGroup: false, isMuted: false, name: "Luca Verdi", unreadCount: 2 })).toBe(
+      "Luca Verdi, 2 messaggi non letti",
+    );
+  });
+
+  it("il metadata della riga: «Gruppo · tempo» per i GROUP, solo il tempo per le DIRECT (DAS-REV-35 §14)", () => {
+    expect(conversationMetaLabel({ isGroup: true, timestamp: "10:24" })).toBe("Gruppo · 10:24");
+    expect(conversationMetaLabel({ isGroup: true, timestamp: "" })).toBe("Gruppo");
+    expect(conversationMetaLabel({ isGroup: false, timestamp: "Ieri" })).toBe("Ieri");
+    expect(conversationMetaLabel({ isGroup: false, timestamp: "" })).toBe("");
   });
 
   it("la label della tab Messaggi conta conversazioni, non messaggi (§10, §29)", () => {

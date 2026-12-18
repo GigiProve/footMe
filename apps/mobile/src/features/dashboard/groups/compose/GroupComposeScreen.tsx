@@ -78,6 +78,7 @@ import {
   type GroupAvatarRef,
   type GroupComposeOrigin,
 } from "../groups-types";
+import { GroupManageHeader, GroupRowsSkeleton } from "../manage/components/GroupManageChrome";
 import { GroupNotice, GroupComposeFooter, GroupComposeHeader, type WizardStep } from "./components/GroupComposeChrome";
 import { GroupInfoStep } from "./components/GroupInfoStep";
 import { GroupPeopleStep } from "./components/GroupPeopleStep";
@@ -136,6 +137,7 @@ export function GroupComposeScreen() {
   const actorId = profile?.id ?? "";
   const { current, isLoading: identityLoading } = useDashboardIdentity();
   const leave = useLeaveCompose(origin);
+  const insets = useSafeAreaInsets();
 
   useEffect(() => {
     trackGroupCreateOpened(origin);
@@ -160,12 +162,14 @@ export function GroupComposeScreen() {
     picked,
   });
 
+  /* DAS-REV-35 §18: niente pagina bianca. Header del wizard (back + titolo) e
+     scheletro a righe condiviso con le liste di gestione; la Società non è
+     ancora nota, quindi nessun dato contestuale viene anticipato. */
   if (!profile || resolution.status === "loading") {
     return (
-      <View style={styles.center}>
-        <AppText color="neutralMuted" variant="bodySm">
-          {GROUPS_COPY.loading}
-        </AppText>
+      <View style={[styles.screen, { paddingTop: insets.top }]} testID="group-compose-loading">
+        <GroupManageHeader onBack={leave} title={GROUPS_COPY.createGroup} />
+        <GroupRowsSkeleton />
       </View>
     );
   }
@@ -713,7 +717,7 @@ function GroupWizard({ creator, leave, origin, society }: WizardProps) {
               query={query}
               search={search}
               selected={selected}
-              showSelectAll={showSelectAll({ query, teamId: peopleTeamId, teamTotal })}
+              showSelectAll={showSelectAll({ query, rawQuery: search, teamId: peopleTeamId, teamTotal })}
               teamName={teamName}
             />
           ) : null}
@@ -812,12 +816,6 @@ function GroupWizard({ creator, leave, origin, society }: WizardProps) {
 const styles = StyleSheet.create({
   body: {
     flex: 1,
-  },
-  center: {
-    alignItems: "center",
-    backgroundColor: colors.surface,
-    flex: 1,
-    justifyContent: "center",
   },
   screen: {
     backgroundColor: colors.surface,

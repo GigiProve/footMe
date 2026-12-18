@@ -31,6 +31,8 @@ export const GROUPS_COPY = {
   notAuthorizedBody: "Non hai accesso ai gruppi di questa Società.",
   noSociety: "Seleziona la società da amministrare.",
   backToDashboard: "Torna alla Dashboard",
+  /** DAS-REV-35 §8: la destinazione è il Centro Gruppi, non la Dashboard. */
+  backToGroups: "Torna ai gruppi",
 
   // §11 — dettaglio
   detailContext: (clubName: string) => `Gruppo operativo · ${clubName}`,
@@ -102,7 +104,7 @@ export const GROUPS_COPY = {
   summaryPeople: "Persone",
   summaryAdmin: "Amministratore iniziale",
   summaryIncluded: "Persone incluse",
-  peopleIncludingYou: (count: number) => `${count} incluse te`,
+  peopleIncludingYou: (count: number) => `${count}, te incluso`,
   you: "Tu",
   more: (count: number) => `+${count}`,
   editInfo: "Modifica informazioni",
@@ -125,6 +127,7 @@ export const GROUPS_COPY = {
   loading: "Caricamento…",
   societyVerified: "Società verificata",
   addImageA11y: "Aggiungi immagine al gruppo",
+  changeImageA11y: "Modifica immagine gruppo",
   imageUploading: "Caricamento immagine…",
   teamsLoadError: "Non è stato possibile caricare le squadre. Riprova.",
   selectingAll: "Selezione in corso…",

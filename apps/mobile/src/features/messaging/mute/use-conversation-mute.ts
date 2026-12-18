@@ -23,6 +23,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { MESSAGING_QK } from "../messaging-keys";
 import { conversationTypeProp, trackMute } from "./mute-analytics";
 import {
+  canSendMuteCommand,
   classifyMuteError,
   isMuteAccessLost,
   isNoopChoice,
@@ -156,6 +157,14 @@ export function useConversationMute(options: Options) {
   }
 
   async function select(choice: MuteChoice): Promise<MuteSelectResult> {
+    // DAS-REV-35 §16: un GROUP senza periodo osservato non manda il comando (il server direbbe
+    // PERIOD_REQUIRED); stesso feedback di ogni altro errore, nessuna scelta fittizia.
+    if (!canSendMuteCommand({ conversationType: options.conversationType, periodId: options.periodId })) {
+      setFailed(true);
+
+      return "failed";
+    }
+
     if (inFlight.current) {
       queued.current = choice;
       setPendingChoice(choice);

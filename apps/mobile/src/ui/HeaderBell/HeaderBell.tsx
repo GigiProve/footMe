@@ -4,6 +4,8 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { colors, spacing } from "../../styles";
 import { NotificationBadge } from "../NotificationBadge/NotificationBadge";
 
+const HIT_SLOP = 7;
+
 type HeaderBellProps = {
   count: number;
   onPress: () => void;
@@ -16,6 +18,8 @@ export function HeaderBell({ count, onPress }: HeaderBellProps) {
         count > 0 ? `Notifiche, ${count} ${count === 1 ? "nuova" : "nuove"}` : "Notifiche"
       }
       accessibilityRole="button"
+      // DAS-REV-35 §21: area di tocco ≥44 senza cambiare l'header (22 + 2·4 + 2·7).
+      hitSlop={HIT_SLOP}
       onPress={onPress}
       style={styles.bellWrapper}
     >

@@ -1,9 +1,15 @@
 import { Pressable, StyleSheet, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 
-import { colors, spacing } from "../../../theme/tokens";
+import { colors, sizes, spacing } from "../../../theme/tokens";
 import { AppText } from "../../../ui";
 
+/*
+  DAS-REV-35 §5/§21: tab inattive in grigio neutro accessibile (non il muted a
+  basso contrasto); a 320 px o con testo grande l'etichetta si tronca dentro la
+  sua metà invece di uscire dallo schermo, e cresce al massimo fino a
+  sizes.chromeMaxFontScale come le altre etichette di chrome.
+*/
 export type InboxTab = "chat" | "comunicazioni";
 
 type InboxTabBarProps = {
@@ -41,12 +47,14 @@ export function InboxTabBar({
             style={[styles.tab, isActive ? styles.tabActive : null]}
           >
             <Ionicons
-              color={isActive ? colors.accent : colors.textMuted}
+              color={isActive ? colors.accent : colors.textNeutralMuted}
               name={tab.icon}
               size={16}
             />
             <AppText
-              color={isActive ? "accent" : "muted"}
+              color={isActive ? "accent" : "neutralMuted"}
+              maxFontSizeMultiplier={sizes.chromeMaxFontScale}
+              numberOfLines={1}
               style={styles.label}
               variant="overline"
             >
@@ -72,13 +80,15 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: "row",
     gap: spacing[6],
-    height: 48,
     justifyContent: "center",
+    minHeight: 48,
+    paddingHorizontal: spacing[8],
   },
   tabActive: {
     borderBottomColor: colors.accent,
   },
   label: {
+    flexShrink: 1,
     marginTop: 1,
   },
 });

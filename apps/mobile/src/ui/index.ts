@@ -52,7 +52,7 @@ export { Input } from "./Input/Input";
 export { ListItem } from "./ListItem/ListItem";
 export { ModalHeader } from "./ModalHeader/ModalHeader";
 export { NotificationBadge } from "./NotificationBadge/NotificationBadge";
-export { Radio } from "./Radio/Radio";
+export { Radio, RadioIndicator } from "./Radio/Radio";
 export { ScreenHeader } from "./ScreenHeader/ScreenHeader";
 export {
   SearchField,

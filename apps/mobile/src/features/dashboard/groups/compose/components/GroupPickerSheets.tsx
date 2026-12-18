@@ -9,10 +9,9 @@
  */
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import Ionicons from "@expo/vector-icons/Ionicons";
 
-import { colors, spacing } from "../../../../../theme/tokens";
-import { AppText, Avatar, BottomSheet, Button, Radio } from "../../../../../ui";
+import { spacing } from "../../../../../theme/tokens";
+import { AppText, Avatar, BottomSheet, Button, Radio, RadioIndicator, VerifiedCheck } from "../../../../../ui";
 import { GROUPS_COPY } from "../../groups-copy";
 import type { TeamChoice } from "../../groups-presentation";
 import type { GroupCreateContext, GroupTeamsLookup } from "../../groups-types";
@@ -47,15 +46,19 @@ export function GroupSocietySheet({ contexts, onClose, onConfirm }: SocietySheet
             >
               <Avatar name={context.clubName} size="md" square tone="ink" uri={context.logoUrl ?? undefined} />
               <View style={styles.societyText}>
-                <AppText color="neutral" numberOfLines={2} variant="titleSm">
-                  {context.clubName}
-                </AppText>
+                {/* DAS-REV-35 §26: la spunta di verifica sta accanto al nome, non vicino al
+                    radio, dove si confondeva con la selezione. */}
+                <View style={styles.societyName}>
+                  <AppText color="neutral" numberOfLines={2} style={styles.societyNameText} variant="titleSm">
+                    {context.clubName}
+                  </AppText>
+                  {context.isVerified ? <VerifiedCheck size={14} /> : null}
+                </View>
                 <AppText color="neutralMuted" variant="meta">
                   {GROUPS_COPY.societyKind}
                 </AppText>
               </View>
-              {context.isVerified ? <Ionicons color={colors.accent} name="checkmark-circle" size={16} /> : null}
-              <View style={[styles.circle, checked ? styles.circleChecked : null]} />
+              <RadioIndicator checked={checked} />
             </Pressable>
           );
         })}
@@ -109,7 +112,7 @@ export function GroupTeamSheet({ error, loading, lookup, onClose, onRetry, onSel
               label={GROUPS_COPY.teamNone}
               onPress={() => onSelect(null)}
               testID="group-team-none"
-              tone="brand"
+              tone="neutralLabel"
             />
           ) : null}
 
@@ -120,7 +123,7 @@ export function GroupTeamSheet({ error, loading, lookup, onClose, onRetry, onSel
               label={team.teamName}
               onPress={() => onSelect(team.teamId)}
               testID={`group-team-${team.teamId}`}
-              tone="brand"
+              tone="neutralLabel"
             />
           ))}
         </ScrollView>
@@ -130,18 +133,6 @@ export function GroupTeamSheet({ error, loading, lookup, onClose, onRetry, onSel
 }
 
 const styles = StyleSheet.create({
-  circle: {
-    backgroundColor: colors.inputBackground,
-    borderColor: colors.border,
-    borderRadius: 11,
-    borderWidth: 1,
-    height: 22,
-    width: 22,
-  },
-  circleChecked: {
-    borderColor: colors.accent,
-    borderWidth: 6,
-  },
   confirm: {
     paddingTop: spacing[16],
   },
@@ -157,6 +148,14 @@ const styles = StyleSheet.create({
     gap: spacing[12],
     minHeight: 56,
     paddingVertical: spacing[6],
+  },
+  societyName: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing[4],
+  },
+  societyNameText: {
+    flexShrink: 1,
   },
   societyText: {
     flex: 1,

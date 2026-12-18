@@ -12,7 +12,7 @@ import { GROUP_CHAT_COPY } from "../group-chat-presentation";
 export function GroupArchivedNotice() {
   return (
     <View style={styles.bar}>
-      <AppText color="muted" style={styles.text} variant="bodySm">
+      <AppText color="neutralMuted" style={styles.text} variant="bodySm">
         {GROUP_CHAT_COPY.archivedNotice}
       </AppText>
     </View>

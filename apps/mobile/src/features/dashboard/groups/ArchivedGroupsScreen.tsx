@@ -52,13 +52,13 @@ function ArchivedRow({ onPress, row, showDivider }: { onPress: () => void; row: 
     >
       <GroupAvatar name={row.name} path={row.avatarPath} />
       <View style={styles.rowText}>
-        <AppText color="neutral" numberOfLines={1} variant="titleSm">
+        <AppText color="neutral" variant="titleSm">
           {row.name}
         </AppText>
-        <AppText color="neutralMuted" numberOfLines={1} variant="meta">
+        <AppText color="neutralMuted" variant="meta">
           {meta}
         </AppText>
-        <AppText color="neutralMuted" numberOfLines={1} variant="meta">
+        <AppText color="neutralMuted" variant="meta">
           {status}
         </AppText>
       </View>

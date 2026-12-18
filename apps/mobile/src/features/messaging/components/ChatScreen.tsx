@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import * as DocumentPicker from "expo-document-picker";
@@ -35,6 +35,11 @@ import {
   filterMessagesForSearch,
   resolveChatBanners,
 } from "../chat-helpers";
+import {
+  CONVERSATION_SEARCH_MAX_MESSAGES,
+  getOlderPageParam,
+  selectTimelineMessages,
+} from "../conversation-timeline-presentation";
 import { GROUPS_COPY } from "../../dashboard/groups/groups-copy";
 import {
   GROUP_CHAT_COPY,
@@ -53,7 +58,7 @@ import {
   fetchConversationType,
   fetchDirectConversationMeta,
   fetchGroupConversationMeta,
-  getConversationMessages,
+  fetchConversationMessagesPage,
   getShareablePhoneContact,
   reportConversation,
   sendContactCardMessage,
@@ -107,10 +112,19 @@ export function ChatScreen({ conversationId, initialName }: ChatScreenProps) {
   const access = useGroupChatAccess({ conversationId, myProfileId });
   const { isRevoked } = access;
 
-  const messagesQuery = useQuery({
+  /*
+    DAS-REV-35 §22: timeline paginata per `seq`, dall'ultima pagina all'indietro.
+    La chiave resta quella di sempre (la revoca la rimuove per prefisso e le
+    invalidazioni la rileggono); `data` è la lista già unita e ordinata
+    (`select` stabile: stesso riferimento finché le pagine non cambiano).
+  */
+  const messagesQuery = useInfiniteQuery({
     enabled: !!conversationId && !isRevoked,
-    queryFn: () => getConversationMessages(conversationId),
+    getNextPageParam: getOlderPageParam,
+    initialPageParam: null as number | null,
+    queryFn: ({ pageParam }) => fetchConversationMessagesPage({ beforeSeq: pageParam, conversationId }),
     queryKey: MESSAGING_QK.conversationMessages(conversationId),
+    select: selectTimelineMessages,
   });
 
   /*
@@ -189,6 +203,7 @@ export function ChatScreen({ conversationId, initialName }: ChatScreenProps) {
     handleAccessErrorRef.current = access.handleAccessError;
   });
 
+  // `data` è la lista unita di tutte le pagine caricate: la sequence più alta è sempre la più recente.
   const messagesData = messagesQuery.data;
   const isMessagesReady = messagesQuery.isSuccess && !typeQuery.isPending;
 
@@ -340,6 +355,32 @@ export function ChatScreen({ conversationId, initialName }: ChatScreenProps) {
   const displayedMessages = isSearching ? filterMessagesForSearch(messages, searchQuery) : messages;
   const items = useMemo(() => buildChatListItems(displayedMessages), [displayedMessages]);
   const resultsCount = isSearchMode ? (isSearching ? displayedMessages.length : null) : null;
+
+  /*
+    DAS-REV-35 §22: pagine più vecchie caricate scorrendo verso l'inizio (lista
+    invertita: `onEndReached`). La ricerca nella conversazione lavora sui
+    messaggi caricati: finché cerca, e solo allora, rilegge anche le pagine
+    precedenti, una alla volta e fino a CONVERSATION_SEARCH_MAX_MESSAGES
+    messaggi caricati (mai l'intera storia; un errore ferma il ciclo).
+    `cancelRefetch: false`: una pagina vecchia chiesta mentre un'invalidazione
+    (realtime, invio) rilegge le pagine non deve annullare quel refetch, o il
+    messaggio appena arrivato resterebbe fuori lista e fuori dall'ack.
+  */
+  const { fetchNextPage, hasNextPage, isFetchNextPageError, isFetchingNextPage } = messagesQuery;
+  const loadedCount = messages.length;
+  const canLoadOlder = !isRevoked && hasNextPage && !isFetchingNextPage && !messagesQuery.isFetching;
+
+  function handleLoadOlder() {
+    if (canLoadOlder) {
+      void fetchNextPage({ cancelRefetch: false });
+    }
+  }
+
+  useEffect(() => {
+    if (isSearching && canLoadOlder && !isFetchNextPageError && loadedCount < CONVERSATION_SEARCH_MAX_MESSAGES) {
+      void fetchNextPage({ cancelRefetch: false });
+    }
+  }, [canLoadOlder, fetchNextPage, isFetchNextPageError, isSearching, loadedCount]);
 
   const otherTargetType = targetTypeForRole(meta?.other_role);
   const blockKey = meta ? blockTargetKey({ id: meta.other_profile_id, type: otherTargetType }) : null;
@@ -682,9 +723,11 @@ export function ChatScreen({ conversationId, initialName }: ChatScreenProps) {
               <GroupChatEmptyState title={displayName} />
             ) : undefined
           }
+          isLoadingOlder={isFetchingNextPage}
           items={items}
           myProfileId={myProfileId}
           onCopyContactPhone={handleCopyContactPhone}
+          onLoadOlder={handleLoadOlder}
           showSenderNames={isGroup}
         />
 

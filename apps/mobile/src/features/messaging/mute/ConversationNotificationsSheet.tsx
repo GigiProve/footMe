@@ -91,6 +91,7 @@ export function ConversationNotificationsSheet({
             label={option.label}
             onPress={() => void handleSelect(option.value)}
             testID={`mute-option-${option.value}`}
+            tone="neutralLabel"
           />
         ))}
       </View>

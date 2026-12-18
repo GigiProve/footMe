@@ -184,9 +184,23 @@ export function peopleSections(people: readonly EligiblePerson[], teamName: stri
   return sections;
 }
 
-/** «Seleziona tutti»: solo con ricerca vuota e una squadra con persone (§19). */
-export function showSelectAll(input: { query: string; teamId: string | null; teamTotal: number }): boolean {
-  return input.teamId !== null && input.query.trim().length === 0 && input.teamTotal > 0;
+/**
+ * «Seleziona tutti»: solo con ricerca vuota e una squadra con persone (§19).
+ * `rawQuery` è il testo digitato prima del debounce: l'azione sparisce subito
+ * quando l'utente scrive, senza attendere la query applicata (DAS-REV-35 §9).
+ */
+export function showSelectAll(input: {
+  query: string;
+  rawQuery?: string;
+  teamId: string | null;
+  teamTotal: number;
+}): boolean {
+  return (
+    input.teamId !== null &&
+    input.query.trim().length === 0 &&
+    (input.rawQuery ?? "").trim().length === 0 &&
+    input.teamTotal > 0
+  );
 }
 
 // ── Riepilogo (§20) ─────────────────────────────────────────────────────────

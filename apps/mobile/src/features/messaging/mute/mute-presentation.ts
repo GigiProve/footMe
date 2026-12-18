@@ -170,6 +170,8 @@ export type MuteErrorKind =
   | "invalid_option"
   | "not_member"
   | "period_ended"
+  /** DAS-REV-35 §16: il server rifiuta un GROUP senza periodo. Non è una perdita di accesso. */
+  | "period_required"
   /** Rete, timeout, 5xx: il comando può essere stato eseguito (§9). */
   | "uncertain";
 
@@ -202,6 +204,10 @@ export function classifyMuteError(error: unknown): MuteErrorKind {
     return "deleted";
   }
 
+  if (message.includes("PERIOD_REQUIRED")) {
+    return "period_required";
+  }
+
   if (message.includes("INVALID_OPTION")) {
     return "invalid_option";
   }
@@ -216,6 +222,18 @@ export function classifyMuteError(error: unknown): MuteErrorKind {
   }
 
   return "uncertain";
+}
+
+/**
+ * DAS-REV-35 §16: il comando di un GROUP senza periodo osservato non parte. Il
+ * server lo rifiuterebbe (`PERIOD_REQUIRED`) e un mute non può valere per un
+ * periodo che il client non conosce. DIRECT: il periodo non esiste.
+ */
+export function canSendMuteCommand(input: {
+  conversationType: ConversationKind;
+  periodId: string | null;
+}): boolean {
+  return input.conversationType !== "group" || !!input.periodId;
 }
 
 /** Un rifiuto definitivo chiude l'intento: il tentativo dopo è un comando nuovo. */

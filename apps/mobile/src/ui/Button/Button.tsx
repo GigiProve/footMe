@@ -10,7 +10,7 @@ import {
   type ViewStyle,
 } from "react-native";
 
-import { colors } from "../../styles";
+import { colors, sizes } from "../../styles";
 import {
   buttonContentGap,
   buttonHeights,
@@ -102,6 +102,17 @@ function resolvePalette(
   return destructive ? destructiveOverrides[variant] : buttonVariants[variant];
 }
 
+/*
+  DAS-REV-35 §21: area di tocco ≥44 pt anche per chip (30) e bottoni da 40,
+  senza cambiarne la resa: lo slop verticale copre la differenza. Chi passa un
+  `hitSlop` esplicito lo sovrascrive (`{...props}` viene dopo).
+*/
+function resolveTouchSlop(size: ButtonSize, variant: ButtonVariant): number {
+  const height = variant === "chipAction" ? chipHeight : buttonHeights[size];
+
+  return Math.max(0, Math.ceil((sizes.touchTarget - height) / 2));
+}
+
 function resolveContainerSize(
   size: ButtonSize,
   variant: ButtonVariant,
@@ -165,6 +176,7 @@ export function Button({
   const isDisabled = disabled || loading;
   const palette = resolvePalette(variant, destructive, selected);
   const showLabel = variant !== "icon";
+  const touchSlop = resolveTouchSlop(size, variant);
 
   return (
     <Pressable
@@ -172,6 +184,7 @@ export function Button({
       accessibilityRole="button"
       accessibilityState={{ busy: loading, disabled: isDisabled, selected }}
       disabled={isDisabled}
+      hitSlop={{ bottom: touchSlop, top: touchSlop }}
       style={(state) => [
         styles.base,
         resolveContainerSize(size, variant),
@@ -203,6 +216,7 @@ export function Button({
         {leftIcon}
         {showLabel ? (
           <Text
+            maxFontSizeMultiplier={variant === "chipAction" ? sizes.chromeMaxFontScale : undefined}
             style={[
               styles.label,
               resolveLabelSize(size),

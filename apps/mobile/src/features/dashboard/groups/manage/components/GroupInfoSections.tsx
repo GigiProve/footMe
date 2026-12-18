@@ -29,7 +29,7 @@ export function GroupInfoRow({ label, onPress, testID, value }: RowProps) {
       <AppText color="neutral" variant="bodyLg">
         {label}
       </AppText>
-      <AppText color="neutralMuted" numberOfLines={1} style={styles.rowValue} variant="bodyLg">
+      <AppText color="neutralMuted" style={styles.rowValue} variant="bodyLg">
         {value}
       </AppText>
       {onPress ? <Ionicons color={colors.textNeutralMuted} name="chevron-forward" size={18} /> : null}
@@ -160,6 +160,7 @@ const styles = StyleSheet.create({
     gap: spacing[12],
     justifyContent: "space-between",
     minHeight: 52,
+    paddingVertical: spacing[8],
   },
   rowValue: {
     flex: 1,

@@ -134,7 +134,7 @@ export function GroupDetailScreen() {
       <View style={styles.state}>
         <DashboardGlobalEmpty
           copy={{
-            actionLabel: GROUPS_COPY.backToDashboard,
+            actionLabel: GROUPS_COPY.backToGroups,
             body: GROUPS_COPY.detailNotFoundBody,
             icon: "people-outline",
             title: GROUPS_COPY.detailNotFound,
@@ -166,7 +166,8 @@ export function GroupDetailScreen() {
   }
 
   const rows = [
-    { label: GROUPS_COPY.detailTeam, value: detail.teamId ? detail.teamName ?? GROUPS_COPY.societyContext : GROUPS_COPY.societyContext },
+    /* DAS-REV-35 §8: «Nessuna squadra», mai «Società» (come nell'Info, teamValueOf). */
+    { label: GROUPS_COPY.detailTeam, value: detail.teamId ? detail.teamName ?? GROUPS_COPY.detailTeam : GROUP_MANAGE_COPY.teamNone },
     { label: GROUPS_COPY.detailPeople, value: String(detail.peopleCount) },
     { label: GROUPS_COPY.detailAdmins, value: String(detail.adminCount) },
     { label: GROUPS_COPY.detailStatus, value: detail.status === "active" ? GROUPS_COPY.statusActive : GROUPS_COPY.statusArchived },

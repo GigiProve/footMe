@@ -218,7 +218,7 @@ export function GroupAddPeopleScreen() {
               query={query}
               search={search}
               selected={selected}
-              showSelectAll={showSelectAll({ query, teamId, teamTotal })}
+              showSelectAll={showSelectAll({ query, rawQuery: search, teamId, teamTotal })}
               teamName={teamName}
             />
           )}

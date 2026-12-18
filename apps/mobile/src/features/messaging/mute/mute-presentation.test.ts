@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   canChangeMute,
+  canSendMuteCommand,
   classifyMuteError,
   isMuteAccessLost,
   isNoopChoice,
@@ -186,6 +187,18 @@ describe("errori (§9, §25)", () => {
     expect(isSettledMuteError("invalid_operation")).toBe(true);
     expect(classifyMuteError({ code: "42501", message: "denied" })).toBe("forbidden");
     expect(isSettledMuteError("not_member")).toBe(true);
+  });
+
+  it("PERIOD_REQUIRED (GROUP senza periodo) è definitivo e non è accesso perso (DAS-REV-35 §16)", () => {
+    expect(classifyMuteError({ message: "PERIOD_REQUIRED" })).toBe("period_required");
+    expect(isSettledMuteError("period_required")).toBe(true);
+    expect(isMuteAccessLost("period_required")).toBe(false);
+  });
+
+  it("solo un GROUP senza periodo non può mandare il comando", () => {
+    expect(canSendMuteCommand({ conversationType: "group", periodId: null })).toBe(false);
+    expect(canSendMuteCommand({ conversationType: "group", periodId: "p1" })).toBe(true);
+    expect(canSendMuteCommand({ conversationType: "direct", periodId: null })).toBe(true);
   });
 
   it("rete, timeout e il resto sono incerti: l'intento si conserva", () => {

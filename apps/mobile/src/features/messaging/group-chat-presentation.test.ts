@@ -4,6 +4,7 @@ import {
   classifyGroupAccessError,
   decideMembershipRevocation,
   formatSystemEvent,
+  systemEventA11yLabel,
   isAccessLostError,
   isGroupComposerAvailable,
   revocationMessage,
@@ -61,6 +62,15 @@ describe("formatSystemEvent (DAS-REV-33 §24)", () => {
     expect(formatSystemEvent(null, null)).toBe("Il gruppo è stato aggiornato.");
     expect(formatSystemEvent(undefined, undefined)).toBe("Il gruppo è stato aggiornato.");
     expect(formatSystemEvent("", null)).toBe("Il gruppo è stato aggiornato.");
+  });
+});
+
+describe("systemEventA11yLabel (DAS-REV-35 §21)", () => {
+  it("prefissa l'evento così lo screen reader non lo scambia per un messaggio PERSON", () => {
+    expect(systemEventA11yLabel("GROUP_MEMBER_ADDED", { name: "Riccardo Riva" })).toBe(
+      "Evento del gruppo: Riccardo Riva è stato aggiunto al gruppo.",
+    );
+    expect(systemEventA11yLabel(null, null)).toBe("Evento del gruppo: Il gruppo è stato aggiornato.");
   });
 });
 

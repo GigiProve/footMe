@@ -14,7 +14,7 @@
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 
-import { colors, spacing } from "../../../../../theme/tokens";
+import { colors, radius, sizes, spacing } from "../../../../../theme/tokens";
 import { AppText, Input } from "../../../../../ui";
 import { GroupAvatar } from "../../components/GroupAvatar";
 import { GROUP_MANAGE_COPY as C, GROUPS_COPY } from "../../groups-copy";
@@ -127,7 +127,7 @@ export function GroupInfoHeader({
                 style={styles.editorAction}
                 testID="group-name-cancel"
               >
-                <AppText color="accent" variant="actionLabel">
+                <AppText color="neutralMuted" variant="actionLabel">
                   {C.cancel}
                 </AppText>
               </Pressable>
@@ -190,7 +190,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: colors.surfaceInverse,
     borderColor: colors.surface,
-    borderRadius: 12,
+    borderRadius: radius.full,
     borderWidth: 2,
     bottom: -2,
     height: 24,
@@ -242,9 +242,9 @@ const styles = StyleSheet.create({
   },
   pencil: {
     alignItems: "center",
-    height: 32,
+    height: sizes.touchTarget,
     justifyContent: "center",
-    width: 32,
+    width: sizes.touchTarget,
   },
   pressed: {
     opacity: 0.7,

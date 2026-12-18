@@ -262,10 +262,11 @@ describe("Dettaglio amministrativo (screen 03, 04)", () => {
     expect(hasTestID(tree, "group-open-conversation")).toBe(false);
   });
 
-  it("gruppo societario: Squadra mostra «Società», nessuna squadra inventata (QA-005)", async () => {
+  it("gruppo senza squadra: Squadra mostra «Nessuna squadra», mai «Società» (QA-005, DAS-REV-35 §8)", async () => {
     serviceMocks.fetchSocietyGroupDetail.mockResolvedValue(detail({ name: "Dirigenza", teamId: null, teamName: null }));
     const content = texts(await render(<GroupDetailScreen />));
-    expect(content).toContain("Società");
+    expect(content).toContain("Nessuna squadra");
+    expect(content).not.toContain("Società");
   });
 
   it("non trovato e non autorizzato sono la stessa pagina (QA-029)", async () => {

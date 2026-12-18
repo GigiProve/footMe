@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 
-import { colors, spacing } from "../../styles";
+import { colors, sizes, spacing } from "../../styles";
 import { AppText } from "../AppText/AppText";
 
 /**
@@ -77,6 +77,7 @@ export function TabBar<T extends string>({
           >
             <AppText
               color={isActive ? activeColor : inactiveColor}
+              maxFontSizeMultiplier={sizes.chromeMaxFontScale}
               style={isActive ? null : styles.inactiveLabel}
               variant="tabLabel"
             >
@@ -85,6 +86,7 @@ export function TabBar<T extends string>({
             {item.count != null && item.count > 0 ? (
               <AppText
                 color={isActive ? activeColor : inactiveColor}
+                maxFontSizeMultiplier={sizes.chromeMaxFontScale}
                 style={styles.count}
                 variant="numeric"
               >

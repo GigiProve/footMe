@@ -91,7 +91,8 @@ export function SearchField({
         <Pressable
           accessibilityLabel="Cancella la ricerca"
           accessibilityRole="button"
-          hitSlop={12}
+          // DAS-REV-35 §21: icona 18 + 2·13 = 44.
+          hitSlop={13}
           onPress={onClear}
           testID={testID ? `${testID}-clear` : undefined}
         >

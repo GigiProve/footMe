@@ -179,7 +179,11 @@ function buildTabOptions(title: string, iconName: IconName) {
     ),
     tabBarLabel: ({ color, focused }: { color: ColorValue; focused: boolean }) => (
       <View style={styles.tabLabelBlock}>
-        <AppText style={[styles.tabLabel, { color }]} variant="navLabel">
+        <AppText
+          maxFontSizeMultiplier={sizes.chromeMaxFontScale}
+          style={[styles.tabLabel, { color }]}
+          variant="navLabel"
+        >
           {title}
         </AppText>
         {focused ? <View style={styles.tabIndicator} /> : null}

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   acknowledgeConversationRead,
+  fetchConversationMessagesPage,
   fetchConversationType,
   fetchDirectConversationMeta,
   fetchGroupConversationMeta,
@@ -486,6 +487,57 @@ describe("markInboxAllRead", () => {
     rpcMock.mockResolvedValue({ data: null, error: new Error("boom") });
 
     await expect(markInboxAllRead()).rejects.toThrow("boom");
+  });
+});
+
+describe("fetchConversationMessagesPage (DAS-REV-35 §22)", () => {
+  beforeEach(() => {
+    rpcMock.mockReset();
+  });
+
+  const row = (seq: number) => ({ message_id: `m-${seq}`, sent_at: "2026-11-01T10:00:00Z", seq });
+
+  it("chiama la RPC con cursore e limite e restituisce la pagina ascendente + cursore", async () => {
+    rpcMock.mockResolvedValue({ data: [row(9), row(8)], error: null });
+
+    const page = await fetchConversationMessagesPage({ beforeSeq: 10, conversationId: "c1", limit: 2 });
+
+    expect(rpcMock).toHaveBeenCalledWith("fetch_conversation_messages_page", {
+      p_before_seq: 10,
+      p_conversation_id: "c1",
+      p_limit: 2,
+    });
+    expect(page.messages.map((m) => m.seq)).toEqual([8, 9]);
+    expect(page.nextBeforeSeq).toBe(8);
+  });
+
+  it("prima pagina: cursore null e limite di default; pagina corta = fine storia", async () => {
+    rpcMock.mockResolvedValue({ data: [row(3)], error: null });
+
+    const page = await fetchConversationMessagesPage({ conversationId: "c1" });
+
+    expect(rpcMock).toHaveBeenCalledWith("fetch_conversation_messages_page", {
+      p_before_seq: null,
+      p_conversation_id: "c1",
+      p_limit: 50,
+    });
+    expect(page.nextBeforeSeq).toBeNull();
+  });
+
+  it("non chiede più del tetto del server", async () => {
+    rpcMock.mockResolvedValue({ data: null, error: null });
+
+    await fetchConversationMessagesPage({ conversationId: "c1", limit: 1000 });
+
+    expect(rpcMock.mock.calls[0][1]).toMatchObject({ p_limit: 100 });
+  });
+
+  it("rilancia l'errore del server (la chat classifica l'accesso perso)", async () => {
+    rpcMock.mockResolvedValue({ data: null, error: { message: "SOCIETY_GROUP_NOT_MEMBER" } });
+
+    await expect(fetchConversationMessagesPage({ conversationId: "c1" })).rejects.toMatchObject({
+      message: "SOCIETY_GROUP_NOT_MEMBER",
+    });
   });
 });
 

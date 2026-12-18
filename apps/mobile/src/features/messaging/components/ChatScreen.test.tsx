@@ -83,7 +83,7 @@ const serviceMocks = vi.hoisted(() => ({
   fetchConversationType: vi.fn(),
   fetchDirectConversationMeta: vi.fn(),
   fetchGroupConversationMeta: vi.fn(),
-  getConversationMessages: vi.fn(),
+  fetchConversationMessagesPage: vi.fn(),
   getShareablePhoneContact: vi.fn(),
   markConversationRead: vi.fn(),
   reportConversation: vi.fn(),
@@ -104,7 +104,7 @@ vi.mock("../messaging-service", () => {
     fetchConversationType: serviceMocks.fetchConversationType,
     fetchDirectConversationMeta: serviceMocks.fetchDirectConversationMeta,
     fetchGroupConversationMeta: serviceMocks.fetchGroupConversationMeta,
-    getConversationMessages: serviceMocks.getConversationMessages,
+    fetchConversationMessagesPage: serviceMocks.fetchConversationMessagesPage,
     getShareablePhoneContact: serviceMocks.getShareablePhoneContact,
     markConversationRead: serviceMocks.markConversationRead,
     reportConversation: serviceMocks.reportConversation,
@@ -130,6 +130,11 @@ let ChatScreen: typeof import("./ChatScreen").ChatScreen;
 let ToastProvider: typeof import("../../../ui").ToastProvider;
 let AppText: typeof import("../../../ui").AppText;
 
+/** DAS-REV-35 §22: la timeline è una query infinita; una sola pagina, nessuna più vecchia. */
+function singlePage(messages: ConversationMessage[]) {
+  return { messages, nextBeforeSeq: null };
+}
+
 /* Gli alberi dei test precedenti vanno smontati: le loro query pendenti
    altrimenti chiamano i mock durante il test successivo. */
 const mounted: TestRenderer.ReactTestRenderer[] = [];
@@ -147,7 +152,7 @@ beforeEach(async () => {
   serviceMocks.subscribeToMyGroupPeriods.mockReturnValue({});
   serviceMocks.unsubscribeFromConversation.mockResolvedValue(undefined);
   serviceMocks.markConversationRead.mockResolvedValue(undefined);
-  serviceMocks.getConversationMessages.mockResolvedValue([]);
+  serviceMocks.fetchConversationMessagesPage.mockResolvedValue(singlePage([]));
   serviceMocks.fetchDirectConversationMeta.mockResolvedValue(null);
   serviceMocks.fetchConversationType.mockResolvedValue("direct");
   serviceMocks.sendMessage.mockResolvedValue(undefined);
@@ -256,12 +261,15 @@ async function renderScreen(seed?: {
 
   // Seed the cache so data-driven UI renders synchronously: async query
   // commits are not flushed reliably by act() in this environment.
-  queryClient.setQueryData(["conversation-messages", "conv-1"], seed?.messages ?? []);
+  queryClient.setQueryData(["conversation-messages", "conv-1"], {
+    pageParams: [null],
+    pages: [singlePage(seed?.messages ?? [])],
+  });
   // The seeded query is stale (staleTime 0), so the mount refetch always runs;
   // whether its result lands before the assertions is a timer race. Make the
   // server answer with the same messages so the outcome never depends on it.
   if (seed?.messages) {
-    serviceMocks.getConversationMessages.mockResolvedValue(seed.messages);
+    serviceMocks.fetchConversationMessagesPage.mockResolvedValue(singlePage(seed.messages));
   }
   if (seed?.meta) {
     queryClient.setQueryData(["conversation-meta", "conv-1"], seed.meta);
@@ -292,7 +300,7 @@ async function renderScreen(seed?: {
 describe("ChatScreen", () => {
   it("renders the mutual-follow relationship note when the meta says so", async () => {
     serviceMocks.fetchDirectConversationMeta.mockResolvedValue(buildMeta());
-    serviceMocks.getConversationMessages.mockResolvedValue([buildMessage()]);
+    serviceMocks.fetchConversationMessagesPage.mockResolvedValue(singlePage([buildMessage()]));
 
     const tree = await renderScreen({ messages: [buildMessage()], meta: buildMeta() });
 
@@ -342,7 +350,7 @@ describe("ChatScreen", () => {
 
   it("calls sendMessage with the drafted body when the composer sends", async () => {
     serviceMocks.fetchDirectConversationMeta.mockResolvedValue(buildMeta());
-    serviceMocks.getConversationMessages.mockResolvedValue([]);
+    serviceMocks.fetchConversationMessagesPage.mockResolvedValue(singlePage([]));
 
     const tree = await renderScreen();
 
@@ -674,6 +682,113 @@ describe("ChatScreen", () => {
       expect(replaceMock).toHaveBeenCalledTimes(1);
       expect(backMock).not.toHaveBeenCalled();
       expect(serviceMocks.fetchGroupConversationMeta).toHaveBeenCalledTimes(1);
+    });
+
+    describe("DAS-REV-35 §22 timeline pagination", () => {
+      const page = (seqs: number[], nextBeforeSeq: number | null) => ({
+        messages: seqs.map((seq) => buildMessage({ body: `msg ${seq}`, message_id: `m-${seq}`, seq })),
+        nextBeforeSeq,
+      });
+
+      it("scrolling to the start loads the older page by seq and merges without duplicates", async () => {
+        serviceMocks.fetchGroupConversationMeta.mockResolvedValue(groupMeta);
+        serviceMocks.fetchConversationMessagesPage.mockImplementation(
+          ({ beforeSeq }: { beforeSeq: number | null }) =>
+            Promise.resolve(beforeSeq === null ? page([6, 7], 6) : page([5, 6], null)),
+        );
+
+        const tree = await renderScreen({ groupMeta });
+
+        await waitUntil(() => {
+          expect(textsOf(tree)).toContain("msg 7");
+        });
+        expect(textsOf(tree)).not.toContain("msg 5");
+
+        await act(async () => {
+          tree.root.findAll((node) => typeof node.props.onEndReached === "function")[0].props.onEndReached();
+        });
+
+        await waitUntil(() => {
+          expect(textsOf(tree)).toContain("msg 5");
+        });
+        expect(serviceMocks.fetchConversationMessagesPage).toHaveBeenCalledWith({
+          beforeSeq: 6,
+          conversationId: "conv-1",
+        });
+        expect(textsOf(tree).filter((text) => text === "msg 6")).toHaveLength(1);
+      });
+
+      it("reads the highest seq across all loaded pages for the acknowledgment", async () => {
+        serviceMocks.fetchGroupConversationMeta.mockResolvedValue(groupMeta);
+        serviceMocks.fetchConversationMessagesPage.mockImplementation(
+          ({ beforeSeq }: { beforeSeq: number | null }) =>
+            Promise.resolve(beforeSeq === null ? page([8, 9], 8) : page([6, 7], null)),
+        );
+
+        const tree = await renderScreen({ groupMeta });
+
+        await waitUntil(() => {
+          expect(serviceMocks.acknowledgeConversationRead).toHaveBeenCalledWith(
+            expect.objectContaining({ upToSeq: 9 }),
+          );
+        });
+        await act(async () => {
+          tree.root.findAll((node) => typeof node.props.onEndReached === "function")[0].props.onEndReached();
+        });
+        await settle();
+
+        // Caricare messaggi più vecchi non è leggere di più: nessun secondo ack.
+        expect(serviceMocks.acknowledgeConversationRead).toHaveBeenCalledTimes(1);
+      });
+
+      it("scrolling to the start during an invalidation refetch never cancels it: the new message arrives", async () => {
+        serviceMocks.fetchGroupConversationMeta.mockResolvedValue(groupMeta);
+        serviceMocks.fetchConversationMessagesPage.mockImplementation(
+          ({ beforeSeq }: { beforeSeq: number | null }) =>
+            Promise.resolve(beforeSeq === null ? page([6, 7], 6) : page([5], null)),
+        );
+
+        const tree = await renderScreen({ groupMeta });
+
+        await waitUntil(() => {
+          expect(textsOf(tree)).toContain("msg 7");
+        });
+
+        // Il refetch di invalidazione (realtime/invio) resta in volo finché non lo sblocchiamo.
+        let releaseRefetch!: () => void;
+        serviceMocks.fetchConversationMessagesPage.mockImplementation(
+          ({ beforeSeq }: { beforeSeq: number | null }) =>
+            beforeSeq === null
+              ? new Promise((resolve) => {
+                  releaseRefetch = () => resolve(page([6, 7, 8], 6));
+                })
+              : Promise.resolve(page([5], null)),
+        );
+        const callsBefore = serviceMocks.fetchConversationMessagesPage.mock.calls.length;
+
+        await act(async () => {
+          void lastQueryClient?.invalidateQueries({ queryKey: ["conversation-messages", "conv-1"] });
+        });
+        await act(async () => {
+          tree.root.findAll((node) => typeof node.props.onEndReached === "function")[0].props.onEndReached();
+        });
+
+        // Nessuna pagina vecchia chiesta mentre il refetch è in volo.
+        const olderCalls = (serviceMocks.fetchConversationMessagesPage.mock.calls as unknown as [
+          { beforeSeq: number | null },
+        ][])
+          .slice(callsBefore)
+          .filter(([input]) => input.beforeSeq !== null);
+        expect(olderCalls).toHaveLength(0);
+
+        await act(async () => {
+          releaseRefetch();
+        });
+
+        await waitUntil(() => {
+          expect(textsOf(tree)).toContain("msg 8");
+        });
+      });
     });
 
     describe("DAS-REV-34 read acknowledgment", () => {

@@ -2,14 +2,19 @@ import { Pressable, StyleSheet, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 
 import { colors, spacing, typography } from "../../../theme/tokens";
-import { AppText, Avatar } from "../../../ui";
+import { AppText, Avatar, NotificationBadge } from "../../../ui";
 import { GroupAvatar } from "../../dashboard/groups/components/GroupAvatar";
-import { conversationRowA11yLabel } from "../inbox-helpers";
+import { conversationMetaLabel, conversationRowA11yLabel } from "../inbox-helpers";
 
 /*
-  DAS-REV-32 §12: nessuna label tecnica «Diretta»/«Gruppo» sulla riga; il tipo
-  si legge dall'avatar. I gruppi organizzativi con immagine usano GroupAvatar
-  (URL firmato da bucket privato), tutte le altre righe restano invariate.
+  DAS-REV-35 §14: la riga GROUP porta il metadata leggero «Gruppo · {timestamp}»,
+  un solo testo corto a destra del nome, su una riga; la DIRECT mostra il solo
+  tempo, mai «Diretta». Il nome ha la precedenza: lo stato «Archiviato» sta in
+  basso al posto del contatore (un gruppo archiviato non ne ha), non nel metadata,
+  così nessuna riga in più e il nome non si riduce a pochi caratteri (QA-009).
+  §8: i GROUP usano sempre GroupAvatar (immagine custom o fallback gruppo, mai lo
+  stemma Società), con la stessa resa di Centro, Info e chat: nessun overlay
+  «persone» sull'avatar, il tipo lo dice già «Gruppo ·». §5: testo ordinario nero neutro, metadata grigio neutro.
 */
 type ConversationRowProps = {
   avatarUrl?: string | null;
@@ -29,6 +34,8 @@ type ConversationRowProps = {
   unreadCount: number;
 };
 
+const MUTED_ICON_SIZE = 13;
+
 export function ConversationRow({
   avatarUrl,
   groupAvatarPath = null,
@@ -45,7 +52,7 @@ export function ConversationRow({
 
   return (
     <Pressable
-      accessibilityLabel={conversationRowA11yLabel({ isMuted, name, statusLabel, unreadCount })}
+      accessibilityLabel={conversationRowA11yLabel({ isGroup, isMuted, name, statusLabel, unreadCount })}
       accessibilityRole="button"
       onPress={onPress}
       style={({ pressed }) => [
@@ -55,52 +62,49 @@ export function ConversationRow({
       ]}
     >
       <View style={styles.avatarWrapper}>
-        {isGroup && groupAvatarPath ? (
+        {isGroup ? (
           <GroupAvatar name={name} path={groupAvatarPath} size="lg" />
         ) : (
-          <Avatar name={name} size="lg" square={isGroup} uri={avatarUrl} />
+          <Avatar name={name} size="lg" uri={avatarUrl} />
         )}
-        {isGroup ? (
-          <View style={styles.overlayBadge}>
-            <Ionicons color={colors.inkInvert} name="people" size={10} />
-          </View>
-        ) : null}
       </View>
       <View style={styles.body}>
         <View style={styles.topLine}>
-          <AppText numberOfLines={1} style={styles.nameText} variant="titleSm">
+          {/* Su schermi stretti o con testo grande il nome va su due righe invece di ridursi a poche lettere. */}
+          <AppText color="neutral" numberOfLines={2} style={styles.nameText} variant="titleSm">
             {name}
           </AppText>
           <View style={styles.meta}>
             {isMuted ? (
               <Ionicons
-                color={colors.textMuted}
+                color={colors.textNeutralMuted}
                 name="notifications-off-outline"
-                size={13}
+                size={MUTED_ICON_SIZE}
                 testID="conversation-row-muted"
               />
             ) : null}
-            <AppText variant="caption" color="muted" style={styles.timestamp}>
-              {statusLabel ? `${statusLabel} · ${timestamp}` : timestamp}
+            <AppText align="right" color="neutralMuted" numberOfLines={2} style={styles.metaText} variant="meta">
+              {conversationMetaLabel({ isGroup, timestamp })}
             </AppText>
           </View>
         </View>
         <View style={styles.bottomLine}>
           <AppText
-            color={hasUnread ? "primary" : "muted"}
+            color={hasUnread ? "neutral" : "neutralMuted"}
             numberOfLines={1}
             style={[styles.preview, hasUnread ? styles.previewUnread : null]}
             variant="bodySm"
           >
             {lastMessage}
           </AppText>
-          {hasUnread ? (
-            <View style={styles.unreadBadge}>
-              <AppText variant="caption" color="inverse" style={styles.unreadText}>
-                {unreadCount > 99 ? "99+" : String(unreadCount)}
-              </AppText>
-            </View>
-          ) : null}
+          {statusLabel ? (
+            <AppText color="neutralMuted" variant="meta">
+              {statusLabel}
+            </AppText>
+          ) : (
+            // DAS-REV-34 §6: i badge usano l'accent standard (PNG 03/04), non il rosso.
+            <NotificationBadge count={unreadCount} tone="accent" />
+          )}
         </View>
       </View>
     </Pressable>
@@ -126,19 +130,6 @@ const styles = StyleSheet.create({
   avatarWrapper: {
     position: "relative",
   },
-  overlayBadge: {
-    position: "absolute",
-    bottom: -2,
-    right: -2,
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: colors.accent,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 2,
-    borderColor: colors.surface,
-  },
   body: {
     flex: 1,
     gap: spacing[4],
@@ -151,14 +142,19 @@ const styles = StyleSheet.create({
   nameText: {
     flex: 1,
   },
+  // Metadata corto («Gruppo · 10:24»): su una riga quando entra; a 320 px o con
+  // testo grande va a capo entro metà riga invece di uscire dal bordo. Il nome
+  // (flex 1, due righe) ha comunque l'altra metà.
   meta: {
     alignItems: "center",
     flexDirection: "row",
+    flexShrink: 1,
     gap: spacing[4],
     marginLeft: spacing[8],
+    maxWidth: "50%",
   },
-  timestamp: {
-    fontSize: typography.fontSize[11],
+  metaText: {
+    flexShrink: 1,
   },
   bottomLine: {
     flexDirection: "row",
@@ -170,20 +166,6 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   previewUnread: {
-    fontWeight: "600",
-  },
-  unreadBadge: {
-    minWidth: 20,
-    height: 20,
-    borderRadius: 10,
-    // DAS-REV-34 §6: i badge usano l'accent standard (PNG 03/04), non il rosso.
-    backgroundColor: colors.accent,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: spacing[6],
-  },
-  unreadText: {
-    fontSize: typography.fontSize[11],
-    lineHeight: 14,
+    fontWeight: typography.fontWeight.semibold,
   },
 });

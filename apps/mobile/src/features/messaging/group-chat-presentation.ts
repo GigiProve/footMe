@@ -88,6 +88,18 @@ export function formatSystemEvent(
 }
 
 /**
+ * DAS-REV-35 §21: label per lo screen reader. L'evento non ha autore né bolla:
+ * il prefisso lo distingue da un messaggio PERSON («Evento del gruppo: Riccardo
+ * Riva è stato aggiunto al gruppo.»).
+ */
+export function systemEventA11yLabel(
+  type: string | null | undefined,
+  payload: SystemEventPayload,
+): string {
+  return `Evento del gruppo: ${formatSystemEvent(type, payload)}`;
+}
+
+/**
  * Qualunque evento di sistema può cambiare ciò che la testata mostra: stato
  * (archivia/riattiva), nome (rinomina), conteggio persone (add/leave/remove).
  * Anche un tipo sconosciuto invalida: costa una query e non lascia la

@@ -9,7 +9,7 @@
 import type { ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 
-import { colors, radius, spacing } from "../../../../../theme/tokens";
+import { colors, spacing } from "../../../../../theme/tokens";
 import { AppText, Avatar } from "../../../../../ui";
 import { GroupAvatar } from "../../components/GroupAvatar";
 import { GROUPS_COPY } from "../../groups-copy";
@@ -48,9 +48,10 @@ export function GroupSummaryStep({
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       {notice}
 
+      {/* DAS-REV-35 §26 (master 32-12): avatar a sinistra e nome accanto, non un hero centrato. */}
       <View style={styles.identity}>
-        <GroupAvatar name={name} path={null} previewUri={avatarUri} size="xl" />
-        <AppText align="center" color="neutral" style={styles.groupName} variant="titleMd">
+        <GroupAvatar name={name} path={null} previewUri={avatarUri} size="lg" />
+        <AppText color="neutral" style={styles.groupName} variant="titleMd">
           {name}
         </AppText>
       </View>
@@ -75,7 +76,7 @@ export function GroupSummaryStep({
                 {person.isCreator ? GROUPS_COPY.summaryYou(person.fullName) : person.fullName}
               </AppText>
               {person.roleLabel ? (
-                <AppText color="neutralMuted" numberOfLines={1} variant="meta">
+                <AppText color="neutralMuted" numberOfLines={2} variant="meta">
                   {person.roleLabel}
                 </AppText>
               ) : null}
@@ -122,11 +123,12 @@ function SummaryRow({ label, last = false, value }: { label: string; last?: bool
 }
 
 const styles = StyleSheet.create({
+  /* DAS-REV-35 §5/§8 (master 12): righe con hairline, nessuna cornice. */
   card: {
-    borderColor: colors.border,
-    borderRadius: radius[16],
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: spacing[16],
+    borderBottomColor: colors.divider,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.divider,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   content: {
     gap: spacing[20],
@@ -135,10 +137,11 @@ const styles = StyleSheet.create({
     paddingTop: spacing[8],
   },
   groupName: {
-    alignSelf: "stretch",
+    flex: 1,
   },
   identity: {
     alignItems: "center",
+    flexDirection: "row",
     gap: spacing[12],
   },
   link: {

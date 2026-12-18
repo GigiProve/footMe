@@ -1,6 +1,11 @@
 import { RealtimeChannel } from "@supabase/supabase-js";
 
 import { supabase } from "../../lib/supabase";
+import {
+  clampPageLimit,
+  toMessagesPage,
+  type ConversationMessagesPage,
+} from "./conversation-timeline-presentation";
 import type { GroupStatus } from "./group-chat-presentation";
 
 export type ConversationSummary = {
@@ -65,16 +70,28 @@ export async function getConversationSummaries() {
   return (data ?? []) as ConversationSummary[];
 }
 
-export async function getConversationMessages(conversationId: string) {
-  const { data, error } = await supabase.rpc("get_conversation_messages", {
-    target_conversation_id: conversationId,
+/**
+ * DAS-REV-35 §22: una pagina della timeline, dalla più recente verso l'indietro.
+ * `beforeSeq` null = ultima pagina. Il server applica il periodo di accesso e il
+ * tetto del limite; qui si normalizzano ordine e cursore.
+ */
+export async function fetchConversationMessagesPage(input: {
+  beforeSeq?: number | null;
+  conversationId: string;
+  limit?: number;
+}): Promise<ConversationMessagesPage> {
+  const limit = clampPageLimit(input.limit);
+  const { data, error } = await supabase.rpc("fetch_conversation_messages_page", {
+    p_before_seq: input.beforeSeq ?? null,
+    p_conversation_id: input.conversationId,
+    p_limit: limit,
   });
 
   if (error) {
     throw error;
   }
 
-  return (data ?? []) as ConversationMessage[];
+  return toMessagesPage((data ?? []) as ConversationMessage[], limit);
 }
 
 export async function markConversationRead(conversationId: string) {

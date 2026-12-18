@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { colors, sizes, spacing } from "../../styles";
+import { colors, radius, sizes, spacing } from "../../styles";
 import { AppText } from "../AppText/AppText";
 
 type RadioProps = {
@@ -13,9 +13,35 @@ type RadioProps = {
    * `neutral` disegna etichetta e indicatore in nero neutro invece che
    * nell'ink e nel blu della palette ProLink (DAS-REV-10 §4, che estende il
    * vincolo cromatico anche a «sheet, form, selector»).
+   * `neutralLabel` tiene l'indicatore di selezione nel blu canonico ma porta
+   * l'etichetta in nero neutro (DAS-REV-35 §5: testo ordinario #111111, la
+   * selezione resta accent).
    */
-  tone?: "brand" | "neutral";
+  tone?: "brand" | "neutral" | "neutralLabel";
 };
+
+/**
+ * Il solo cerchio, per le righe che hanno contenuto proprio (avatar + testo,
+ * es. «Crea gruppo per») e quindi non possono usare `Radio` con una label.
+ * Decorativo: il ruolo e lo stato li porta la riga che lo contiene.
+ */
+export function RadioIndicator({
+  checked,
+  neutral = false,
+}: {
+  checked: boolean;
+  neutral?: boolean;
+}) {
+  return (
+    <View
+      style={[
+        styles.circle,
+        checked ? styles.circleChecked : null,
+        checked && neutral ? styles.circleCheckedNeutral : null,
+      ]}
+    />
+  );
+}
 
 export function Radio({
   checked,
@@ -26,6 +52,7 @@ export function Radio({
   tone = "brand",
 }: RadioProps) {
   const neutral = tone === "neutral";
+  const neutralText = neutral || tone === "neutralLabel";
 
   return (
     <Pressable
@@ -36,15 +63,9 @@ export function Radio({
       style={[styles.container, disabled ? styles.disabled : null]}
       testID={testID}
     >
-      <View
-        style={[
-          styles.circle,
-          checked ? styles.circleChecked : null,
-          checked && neutral ? styles.circleCheckedNeutral : null,
-        ]}
-      />
+      <RadioIndicator checked={checked} neutral={neutral} />
       <AppText
-        color={neutral ? "neutral" : "primary"}
+        color={neutralText ? "neutral" : "primary"}
         variant="bodyLg"
         style={styles.label}
       >
@@ -71,7 +92,7 @@ const styles = StyleSheet.create({
     height: 22,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 11,
+    borderRadius: radius.full,
     backgroundColor: colors.inputBackground,
   },
   circleChecked: {

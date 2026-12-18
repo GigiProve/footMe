@@ -5,6 +5,14 @@ import { colors, sizes, spacing } from "../../../theme/tokens";
 import { AppText, Avatar, Input } from "../../../ui";
 import { GroupAvatar } from "../../dashboard/groups/components/GroupAvatar";
 
+/*
+  DAS-REV-35 §5: nome nero neutro, sottotitolo e stato grigio neutro (#686868).
+  §21: i pulsanti icon-only hanno target 44×44; l'identità che apre Info gruppo
+  è un pulsante con il nome come label e «Apri info gruppo» come hint.
+*/
+const ICON_SIZE = 22;
+const ACTIONS_ICON_SIZE = 20;
+
 type ChatHeaderProps = {
   avatarUrl?: string | null;
   /*
@@ -45,10 +53,17 @@ export function ChatHeader({
   statusLabel,
   subtitle,
 }: ChatHeaderProps) {
+  const isIdentityPressable = group ? !!group.onOpenInfo : true;
+
   return (
     <View style={styles.header}>
-      <Pressable accessibilityLabel="Torna ai messaggi" accessibilityRole="button" onPress={onBack}>
-        <Ionicons color={colors.textPrimary} name="chevron-back" size={22} />
+      <Pressable
+        accessibilityLabel="Torna ai messaggi"
+        accessibilityRole="button"
+        onPress={onBack}
+        style={styles.iconButton}
+      >
+        <Ionicons color={colors.textNeutral} name="chevron-back" size={ICON_SIZE} />
       </Pressable>
 
       {isSearchMode ? (
@@ -60,15 +75,17 @@ export function ChatHeader({
             value={searchQuery}
           />
           {resultsCount !== null ? (
-            <AppText color="muted" variant="caption">
+            <AppText color="neutralMuted" variant="caption">
               {resultsCount} risultati
             </AppText>
           ) : null}
         </View>
       ) : (
         <Pressable
-          accessibilityRole={group?.onOpenInfo ? "button" : undefined}
-          disabled={group ? !group.onOpenInfo : false}
+          accessibilityHint={isIdentityPressable ? (group ? "Apri info gruppo" : "Apri profilo") : undefined}
+          accessibilityLabel={name}
+          accessibilityRole={isIdentityPressable ? "button" : undefined}
+          disabled={!isIdentityPressable}
           onPress={group ? group.onOpenInfo : onOpenProfile}
           style={styles.identity}
         >
@@ -78,16 +95,16 @@ export function ChatHeader({
             <Avatar name={name} size="sm" uri={avatarUrl} />
           )}
           <View style={styles.textBlock}>
-            <AppText numberOfLines={1} style={styles.name} variant="titleSm">
+            <AppText color="neutral" numberOfLines={1} variant="titleSm">
               {name}
             </AppText>
             {subtitle ? (
-              <AppText color="muted" numberOfLines={1} variant="caption">
+              <AppText color="neutralMuted" numberOfLines={1} variant="caption">
                 {subtitle}
               </AppText>
             ) : null}
             {statusLabel ? (
-              <AppText color="muted" numberOfLines={1} variant="caption">
+              <AppText color="neutralMuted" numberOfLines={1} variant="caption">
                 {statusLabel}
               </AppText>
             ) : null}
@@ -97,18 +114,33 @@ export function ChatHeader({
 
       <View style={styles.actions}>
         {isSearchMode ? (
-          <Pressable accessibilityLabel="Chiudi ricerca" accessibilityRole="button" onPress={onCloseSearch}>
-            <Ionicons color={colors.textPrimary} name="close" size={22} />
+          <Pressable
+            accessibilityLabel="Chiudi ricerca"
+            accessibilityRole="button"
+            onPress={onCloseSearch}
+            style={styles.iconButton}
+          >
+            <Ionicons color={colors.textNeutral} name="close" size={ICON_SIZE} />
           </Pressable>
         ) : (
           <>
             {group ? null : (
-              <Pressable accessibilityLabel="Apri profilo" accessibilityRole="button" onPress={onOpenProfile}>
-                <Ionicons color={colors.textPrimary} name="information-circle-outline" size={22} />
+              <Pressable
+                accessibilityLabel="Apri profilo"
+                accessibilityRole="button"
+                onPress={onOpenProfile}
+                style={styles.iconButton}
+              >
+                <Ionicons color={colors.textNeutral} name="information-circle-outline" size={ICON_SIZE} />
               </Pressable>
             )}
-            <Pressable accessibilityLabel="Azioni chat" accessibilityRole="button" onPress={onOpenActions}>
-              <Ionicons color={colors.textPrimary} name="ellipsis-vertical" size={20} />
+            <Pressable
+              accessibilityLabel="Azioni chat"
+              accessibilityRole="button"
+              onPress={onOpenActions}
+              style={styles.iconButton}
+            >
+              <Ionicons color={colors.textNeutral} name="ellipsis-vertical" size={ACTIONS_ICON_SIZE} />
             </Pressable>
           </>
         )}
@@ -121,7 +153,6 @@ const styles = StyleSheet.create({
   actions: {
     alignItems: "center",
     flexDirection: "row",
-    gap: spacing[16],
   },
   header: {
     alignItems: "center",
@@ -129,21 +160,25 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
     borderBottomWidth: 1,
     flexDirection: "row",
-    gap: spacing[12],
+    gap: spacing[8],
     // minHeight: con la riga di stato («Archiviato») la testata cresce.
     minHeight: sizes.chatHeaderHeight,
-    paddingHorizontal: spacing[16],
+    // I pulsanti icona sono 44×44: il padding compensa lo spazio interno dell'icona.
+    paddingHorizontal: spacing[4],
     paddingVertical: spacing[4],
+  },
+  iconButton: {
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: sizes.touchTarget,
+    minWidth: sizes.touchTarget,
   },
   identity: {
     alignItems: "center",
     flexDirection: "row",
     flex: 1,
     gap: spacing[10],
-  },
-  name: {
-    fontSize: 14,
-    fontWeight: "700",
+    minHeight: sizes.touchTarget,
   },
   searchWrap: {
     flex: 1,

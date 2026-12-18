@@ -51,7 +51,7 @@ async function flush() {
   }
 }
 
-async function setup(onAccessLost = vi.fn()) {
+async function setup(onAccessLost = vi.fn(), periodId: string | null = "p1") {
   const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, retry: false } } });
   let api!: ReturnType<typeof useConversationMute>;
 
@@ -60,7 +60,7 @@ async function setup(onAccessLost = vi.fn()) {
       conversationId: "c1",
       conversationType: "group",
       onAccessLost,
-      periodId: "p1",
+      periodId,
       profileId: "me-1",
     });
 
@@ -147,6 +147,37 @@ describe("applicazione della scelta", () => {
     const [first, second] = setCalls();
 
     expect(second.operationId).not.toBe(first.operationId);
+  });
+});
+
+describe("GROUP senza periodo (DAS-REV-35 §16)", () => {
+  it("il comando non parte: errore locale con la copy esistente, nessuna chiamata al server", async () => {
+    const { api } = await setup(vi.fn(), null);
+    let result: unknown;
+
+    await act(async () => {
+      result = await api().select("8h");
+    });
+
+    expect(result).toBe("failed");
+    expect(api().failed).toBe(true);
+    expect(service.setConversationMute).not.toHaveBeenCalled();
+  });
+
+  it("un PERIOD_REQUIRED del server è un rifiuto definitivo, non una perdita di accesso", async () => {
+    const onAccessLost = vi.fn();
+    const { api } = await setup(onAccessLost);
+
+    service.setConversationMute.mockRejectedValueOnce({ message: "PERIOD_REQUIRED" });
+    let result: unknown;
+
+    await act(async () => {
+      result = await api().select("8h");
+    });
+
+    expect(result).toBe("failed");
+    expect(api().failed).toBe(true);
+    expect(onAccessLost).not.toHaveBeenCalled();
   });
 });
 

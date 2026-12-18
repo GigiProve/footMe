@@ -8,7 +8,7 @@
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 
-import { colors, spacing } from "../../../../../theme/tokens";
+import { colors, radius, sizes, spacing } from "../../../../../theme/tokens";
 import { AppText, Input } from "../../../../../ui";
 import { GroupAvatar } from "../../components/GroupAvatar";
 import { GROUPS_COPY } from "../../groups-copy";
@@ -67,7 +67,7 @@ export function GroupInfoStep({
     >
       <View style={styles.avatarBlock}>
         <Pressable
-          accessibilityLabel={GROUPS_COPY.addImageA11y}
+          accessibilityLabel={avatar ? GROUPS_COPY.changeImageA11y : GROUPS_COPY.addImageA11y}
           accessibilityRole="button"
           accessibilityState={{ busy: uploading }}
           disabled={uploading}
@@ -100,7 +100,6 @@ export function GroupInfoStep({
         ) : (
           <Pressable
             accessibilityRole="button"
-            hitSlop={8}
             onPress={onAvatarPress}
             style={styles.link}
             testID="group-avatar-link"
@@ -167,7 +166,7 @@ export function GroupInfoStep({
           </AppText>
           <AppText
             color={teamValue === GROUPS_COPY.teamChoose ? "neutralMuted" : "neutral"}
-            numberOfLines={1}
+            numberOfLines={2}
             style={styles.teamValue}
             variant="bodyLg"
           >
@@ -212,7 +211,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing[8],
   },
   avatarButton: {
-    borderRadius: 52,
+    borderRadius: radius.full,
     height: 104,
     width: 104,
   },
@@ -226,8 +225,8 @@ const styles = StyleSheet.create({
   },
   avatarOverlay: {
     alignItems: "center",
-    backgroundColor: "rgba(17, 17, 17, 0.45)",
-    borderRadius: 52,
+    backgroundColor: colors.mediaControlSurface,
+    borderRadius: radius.full,
     bottom: 0,
     justifyContent: "center",
     left: 0,
@@ -239,7 +238,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: colors.surfaceMuted,
     borderColor: colors.border,
-    borderRadius: 52,
+    borderRadius: radius.full,
     borderWidth: 1,
     height: 104,
     justifyContent: "center",
@@ -254,7 +253,8 @@ const styles = StyleSheet.create({
   link: {
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 32,
+    minHeight: sizes.touchTarget,
+    minWidth: sizes.touchTarget,
   },
   loadError: {
     alignItems: "center",

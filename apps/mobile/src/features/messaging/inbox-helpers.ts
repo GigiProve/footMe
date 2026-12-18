@@ -1,3 +1,9 @@
+/*
+  Derivazioni pure dell'Inbox (DAS-REV-34 §10–§13, DAS-REV-35 §13, §14, §21).
+  §14: la riga GROUP porta «Gruppo · {timestamp}»; §13: preview e ordine nascono
+  dall'ultimo messaggio ordinario di una PERSON.
+*/
+import { GROUPS_COPY } from "../dashboard/groups/groups-copy";
 import type {
   CommunicationCategory,
   CommunicationSummary,
@@ -5,6 +11,13 @@ import type {
 import { formatSystemEvent, GROUP_CHAT_COPY } from "./group-chat-presentation";
 import { sharedMessagePreview } from "../share/share-presentation";
 import type { InboxConversation } from "./messaging-service";
+
+export const INBOX_COPY = {
+  groupLabel: "Gruppo",
+  /** DAS-REV-35 §18: errore della lista, distinto dal vuoto. */
+  loadError: "Non è stato possibile caricare i messaggi. Riprova.",
+  retry: "Riprova",
+} as const;
 
 export type ChatFilter = "all" | "direct" | "group" | "unread";
 export type CommunicationFilter = "all" | CommunicationCategory | "unread";
@@ -61,16 +74,36 @@ export function messagesTabA11yLabel(count: number): string {
 }
 
 /**
- * Label accessibile della riga (§29): «Staff Primavera, notifiche silenziose,
- * 17 messaggi non letti». Lo stato si annuncia a parole, non solo con l'icona.
+ * DAS-REV-35 §14: metadata leggero della riga, un solo testo a destra del nome.
+ * GROUP: «Gruppo · {timestamp}»; senza timestamp (gruppo senza messaggi) resta
+ * «Gruppo». DIRECT: solo il tempo del core, mai «Diretta». Il timestamp compare
+ * una volta sola. Lo stato «Archiviato» NON sta qui: la riga lo mostra in basso,
+ * al posto del contatore che un gruppo archiviato non ha, così il metadata resta
+ * corto e il nome ha la precedenza anche a 320 px (QA-009).
+ */
+export function conversationMetaLabel(input: { isGroup: boolean; timestamp: string }): string {
+  return [input.isGroup ? INBOX_COPY.groupLabel : null, input.timestamp]
+    .filter((part): part is string => Boolean(part))
+    .join(" · ");
+}
+
+/**
+ * Label accessibile della riga (§29, DAS-REV-35 §21): «Staff Primavera, gruppo,
+ * notifiche silenziose, 17 messaggi non letti». Tipo e stato si annunciano a
+ * parole, non solo con l'icona o il colore.
  */
 export function conversationRowA11yLabel(input: {
+  isGroup?: boolean;
   isMuted: boolean;
   name: string;
   statusLabel?: string | null;
   unreadCount: number;
 }): string {
   const parts = [input.name];
+
+  if (input.isGroup) {
+    parts.push(INBOX_COPY.groupLabel.toLowerCase());
+  }
 
   if (input.statusLabel) {
     parts.push(input.statusLabel.toLowerCase());
@@ -92,7 +125,26 @@ export function conversationRowA11yLabel(input: {
 const EMPTY_PREVIEW = "Apri la chat per iniziare.";
 
 /**
- * Tipo e payload, se il server li manda; altrimenti il body se non è vuoto;
+ * Anteprima di una conversazione senza messaggi ordinari. DAS-REV-35 §13: il
+ * server non manda più gli SYSTEM_EVENT come ultimo messaggio, quindi un GROUP
+ * appena creato (o con soli eventi) non ha body. Si riusa la copy esistente dello
+ * stato vuoto della chat; un gruppo archiviato è in sola lettura e non invita a
+ * scrivere.
+ */
+function emptyPreview(conversation: InboxConversation): string {
+  if (conversation.conversation_type !== "group") {
+    return EMPTY_PREVIEW;
+  }
+
+  return conversation.group_status === "archived"
+    ? GROUP_CHAT_COPY.archivedNotice
+    : GROUPS_COPY.chatReadyBody;
+}
+
+/**
+ * Residuo tollerante: l'ultimo messaggio non è più un SYSTEM_EVENT (§13), ma un
+ * payload di un server precedente può ancora portarlo, con tipo e payload
+ * mancanti. Tipo e payload, se ci sono; altrimenti il body se non è vuoto;
  * altrimenti il testo neutro. Mai una riga vuota.
  */
 function buildSystemEventPreview(conversation: InboxConversation): string {
@@ -137,7 +189,7 @@ export function buildConversationPreview(
       : conversation.last_message_body;
 
   if (!body) {
-    return EMPTY_PREVIEW;
+    return emptyPreview(conversation);
   }
 
   const senderName = conversation.last_message_sender_name?.trim();
