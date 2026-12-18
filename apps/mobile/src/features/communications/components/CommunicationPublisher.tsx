@@ -16,7 +16,8 @@ import type { CommunicationSociety } from "../communications-types";
 type Props = {
   /** «Oggi · 14:32» nel dettaglio personale; assente in quello amministrativo. */
   dateLabel?: string | null;
-  society: CommunicationSociety;
+  /** DAS-REV-38 §4: la proiezione condivisa non porta l'id della Società. */
+  society: Omit<CommunicationSociety, "id">;
 };
 
 export function CommunicationPublisher({ dateLabel, society }: Props) {

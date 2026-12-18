@@ -11,7 +11,7 @@ import { StyleSheet, View } from "react-native";
 import { spacing } from "../../../theme/tokens";
 import { AppText } from "../../../ui";
 import { COMMUNICATIONS_COPY } from "../communications-copy";
-import type { CommunicationAttachment } from "../communications-types";
+import type { SharedCommunicationAttachment } from "../communications-types";
 import { CommunicationAttachmentRow } from "./CommunicationAttachmentRow";
 
 export function CommunicationBody({ body }: { body: string }) {
@@ -22,7 +22,13 @@ export function CommunicationBody({ body }: { body: string }) {
   );
 }
 
-export function CommunicationAttachments({ attachments }: { attachments: CommunicationAttachment[] }) {
+type AttachmentsProps = {
+  attachments: SharedCommunicationAttachment[];
+  /** DAS-REV-38 §22: vista pubblica, il file si autorizza con il token del link. */
+  resolveUrl?: (attachmentId: string) => Promise<string>;
+};
+
+export function CommunicationAttachments({ attachments, resolveUrl }: AttachmentsProps) {
   if (attachments.length === 0) {
     return null;
   }
@@ -33,7 +39,11 @@ export function CommunicationAttachments({ attachments }: { attachments: Communi
         {COMMUNICATIONS_COPY.attachmentsTitle}
       </AppText>
       {attachments.map((attachment) => (
-        <CommunicationAttachmentRow attachment={attachment} key={attachment.attachmentId} />
+        <CommunicationAttachmentRow
+          attachment={attachment}
+          key={attachment.attachmentId}
+          resolveUrl={resolveUrl ? () => resolveUrl(attachment.attachmentId) : undefined}
+        />
       ))}
     </View>
   );

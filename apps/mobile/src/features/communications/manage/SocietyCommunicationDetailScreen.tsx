@@ -3,10 +3,15 @@
  *
  * Stessa `communicationId` del dettaglio personale, proiezione diversa e
  * cache diversa (§11). Riepiloghi compatti — Destinatari, Letture X di Y,
- * Condivisione — poi Contenuto e Allegati. I riepiloghi sono informativi:
- * nessun chevron, nessun tap, nessuna lista nominativa (la 38 la aggiungerà
- * nel suo dominio, QA-057). Letture compare solo se il server la restituisce
- * (`communications_reads_view` sull'avviso): mai uno 0 di ripiego.
+ * Condivisione — poi Contenuto e Allegati. Letture compare solo se il server
+ * la restituisce (`communications_reads_view` sull'intero ambito): mai uno 0
+ * di ripiego.
+ *
+ * DAS-REV-38 §9: la SOLA riga Letture ha un chevron e apre Stato lettura
+ * (`manage/CommunicationReadStatusScreen`); proprio perché esiste solo con la
+ * capability nominativa, non porta mai a una route negata. Destinatari e
+ * Condivisione restano informative: nessun chevron, nessun tap, nessun toggle
+ * sulla policy di un avviso già inviato.
  *
  * Aprire questa pagina non scrive read_at, nemmeno se l'actor è anche
  * destinatario (§17, QA-028); non c'è un ripiego silenzioso sul dettaglio
@@ -32,7 +37,7 @@ import { AppText, Button, Skeleton } from "../../../ui";
 import { useSession } from "../../auth/use-session";
 import { useRefetchOnActive } from "../../blocking/use-refetch-on-active";
 import { trackSocietyCommunicationDetailOpened } from "../communications-analytics";
-import { COMMUNICATIONS_COPY } from "../communications-copy";
+import { COMMUNICATIONS_COPY, READ_SHARE_COPY } from "../communications-copy";
 import { COMMUNICATIONS_QK } from "../communications-keys";
 import { formatSentLabel, peopleLabel, readsSummary, sharingLabel } from "../communications-presentation";
 import { COMMUNICATIONS_HREFS } from "../communications-routes";
@@ -47,23 +52,21 @@ type Props = {
 function SummaryRow({
   icon,
   label,
+  onPress,
   showDivider,
   testID,
   values,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
+  /** Solo Letture (§9): con onPress la riga diventa un bottone con chevron. */
+  onPress?: () => void;
   showDivider: boolean;
   testID: string;
   values: string[];
 }) {
-  return (
-    <View
-      accessible
-      accessibilityLabel={`${label}: ${values.join(", ")}`}
-      style={[styles.summaryRow, showDivider ? styles.summaryDivider : null]}
-      testID={testID}
-    >
+  const content = (
+    <>
       <Ionicons color={colors.textNeutralMuted} name={icon} size={20} />
       <AppText color="neutralMuted" style={styles.summaryLabel} variant="bodySm">
         {label}
@@ -80,7 +83,31 @@ function SummaryRow({
           </AppText>
         ))}
       </View>
-    </View>
+    </>
+  );
+  const rowStyle = [styles.summaryRow, showDivider ? styles.summaryDivider : null];
+  const accessibilityLabel = `${label}: ${values.join(", ")}`;
+
+  if (!onPress) {
+    return (
+      <View accessible accessibilityLabel={accessibilityLabel} style={rowStyle} testID={testID}>
+        {content}
+      </View>
+    );
+  }
+
+  return (
+    <Pressable
+      accessibilityHint={READ_SHARE_COPY.openReadStatus}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [rowStyle, pressed ? styles.summaryPressed : null]}
+      testID={testID}
+    >
+      {content}
+      <Ionicons color={colors.textNeutralMuted} name="chevron-forward" size={18} />
+    </Pressable>
   );
 }
 
@@ -163,6 +190,7 @@ export function SocietyCommunicationDetailScreen({ communicationId }: Props) {
               {
                 icon: "eye-outline" as const,
                 label: COMMUNICATIONS_COPY.readsLabel,
+                onPress: () => router.push(COMMUNICATIONS_HREFS.readStatus(clubId, communicationId) as never),
                 testID: "society-communication-reads",
                 values: [readsSummary(data.readCount, data.recipientCount)],
               },
@@ -317,8 +345,12 @@ const styles = StyleSheet.create({
     borderTopColor: colors.divider,
     borderTopWidth: 1,
   },
+  /* La label non si comprime mai (QA 320 px): lo spazio residuo va ai valori. */
   summaryLabel: {
-    flex: 1,
+    flexShrink: 0,
+  },
+  summaryPressed: {
+    opacity: 0.7,
   },
   summaryRow: {
     alignItems: "center",
@@ -332,6 +364,7 @@ const styles = StyleSheet.create({
   },
   summaryValues: {
     alignItems: "flex-end",
+    flex: 1,
     flexShrink: 1,
     gap: spacing[4],
   },

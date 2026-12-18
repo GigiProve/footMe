@@ -11,6 +11,12 @@
  *
  * · Composer (DAS-REV-37 §5): `app/communication-compose`, focalizzato.
  *   Una sola route per Dashboard e Messaggi; `origin` è solo contesto.
+ *
+ * · DAS-REV-38 §8: Stato lettura è una vista focalizzata figlia del dettaglio
+ *   amministrativo (back → stesso dettaglio). La shared view parte dal
+ *   MESSAGGIO della chat, non dal communication_id (§19); il link pubblico
+ *   aperto in app parte dal token (§20). Nessuna route converte in silenzio
+ *   la proiezione amministrativa in quella personale.
  */
 const enc = encodeURIComponent;
 
@@ -24,4 +30,8 @@ export const COMMUNICATIONS_HREFS = {
   compose: (origin: "dashboard" | "messages", clubId?: string | null) =>
     `/communication-compose?origin=${origin}` + (clubId ? `&clubId=${enc(clubId)}` : ""),
   messages: () => "/(tabs)/messages",
+  readStatus: (clubId: string, communicationId: string) =>
+    `/society-communications/reads/${enc(communicationId)}?clubId=${enc(clubId)}`,
+  shared: (messageId: string) => `/comunicazioni/condivisa/${enc(messageId)}`,
+  publicLink: (token: string) => `/c/${enc(token)}`,
 } as const;

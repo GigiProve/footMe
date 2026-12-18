@@ -265,8 +265,8 @@ describe("sequenza principale 01 → 07 (§28)", () => {
       "Messaggio",
       "Allegati",
       "Aggiungi allegato",
-      "Consenti condivisione esterna",
-      "Chi riceve la comunicazione potrà condividere un link accessibile anche fuori da PROLINK, inclusi gli allegati.",
+      "Consenti condivisione",
+      "Chi riceve la comunicazione potrà condividerla su PROLINK e tramite un link accessibile anche fuori da PROLINK, inclusi gli allegati.",
     ]));
     expect(all.indexOf("Titolo")).toBeLessThan(all.indexOf("Messaggio"));
     expect(all.indexOf("Messaggio")).toBeLessThan(all.indexOf("Allegati"));
@@ -322,7 +322,7 @@ describe("sequenza principale 01 → 07 (§28)", () => {
       "Da",
       "Prima squadra + 2 persone",
       "26 destinatari",
-      "Condivisione esterna",
+      "Condivisione",
       "Non consentita",
       "Anteprima",
       "Convocazione allenamento",

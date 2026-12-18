@@ -26,6 +26,8 @@ const PUBLIC_ROOTS: readonly string[] = [
   "(auth)",
   // DAS-REV-29 §12: link pubblico dell'evento, vista anonima senza sessione.
   "event",
+  // DAS-REV-38 §8, §21: link pubblico di una Comunicazione, leggibile senza login.
+  "c",
   // Landing degli inviti con token: mettono da parte il token e portano all'accesso.
   "assistito-invite",
   "society-invite",

@@ -1,10 +1,19 @@
 /**
- * Dettaglio destinatario (DAS-REV-36 §16, §17; screen 02, 08).
+ * Dettaglio destinatario (DAS-REV-36 §16, §17; DAS-REV-38 §12, §13; screen 04, 05).
  *
  * Focalizzato, senza bottom navigation: back, Società publisher con data,
- * titolo, corpo completo, allegati e la microcopy discreta sulla lettura.
- * Niente composer, risposta, «Ho letto», NON LETTA, condivisione o overflow
- * (anche con `shareable` true: §8, §16).
+ * titolo, corpo completo, allegati. Niente composer, risposta, «Ho letto»,
+ * NON LETTA o overflow.
+ *
+ * Condivisione (DAS-REV-38 §12, §13): la regola è solo `detail.shareable`, un
+ * unico flag per distribuzione interna ed esterna. Con `shareable` true c'è
+ * UNA CTA «Condividi» (primaria, in fondo sopra la safe area, screen 05), senza
+ * badge «Condivisibile» né un secondo testo di autorizzazione; con `shareable`
+ * false nessun bottone (mai disabilitato) e la microcopy discreta «La
+ * comunicazione non è condivisibile.» sopra a quella sulla lettura (screen 04).
+ * Nascondere la CTA non è enforcement: lo fa il server (§13). Il tap apre il
+ * pannello e NON è un evento di lettura (§12, §23): la prima lettura resta di
+ * `useCommunicationReadAck`.
  *
  * Il GET non segna letto. La prima lettura parte da `useCommunicationReadAck`
  * solo con il corpo a schermo; un allegato indisponibile non la impedisce
@@ -23,13 +32,14 @@ import { AppText, Button, Skeleton } from "../../../ui";
 import { useSession } from "../../auth/use-session";
 import { MESSAGES_INBOX_ROUTE } from "../../messaging/messaging-routes";
 import { trackCommunicationOpened } from "../communications-analytics";
-import { COMMUNICATIONS_COPY } from "../communications-copy";
+import { COMMUNICATIONS_COPY, READ_SHARE_COPY } from "../communications-copy";
 import { COMMUNICATIONS_QK } from "../communications-keys";
 import { formatInboxDate, monotonicReadAt } from "../communications-presentation";
 import { fetchMyCommunication, isAccessDeniedError } from "../communications-service";
 import type { MyCommunicationDetail } from "../communications-types";
 import { CommunicationAttachments, CommunicationBody } from "../components/CommunicationContent";
 import { CommunicationPublisher } from "../components/CommunicationPublisher";
+import { useCommunicationShare } from "../share/use-communication-share";
 import { useCommunicationReadAck } from "../use-communication-read-ack";
 
 type Props = {
@@ -60,6 +70,7 @@ export function CommunicationDetailScreen({ communicationId }: Props) {
 
   const data = detail.data ?? null;
   const denied = isAccessDeniedError(detail.error);
+  const share = useCommunicationShare();
 
   useCommunicationReadAck({
     communicationId,
@@ -137,25 +148,57 @@ export function CommunicationDetailScreen({ communicationId }: Props) {
       ) : !data ? (
         <DetailSkeleton />
       ) : (
-        <ScrollView
-          contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing[32] }]}
-          testID="communication-detail"
-        >
-          <CommunicationPublisher dateLabel={formatInboxDate(data.publishedAt)} society={data.society} />
-          <AppText accessibilityRole="header" color="neutral" variant="headingLg">
-            {data.title}
-          </AppText>
-          <CommunicationBody body={data.body} />
-          {data.attachments.length > 0 ? <View style={styles.rule} /> : null}
-          <CommunicationAttachments attachments={data.attachments} />
-          <View style={styles.notice}>
-            <Ionicons color={colors.textNeutralMuted} name="information-circle-outline" size={18} />
-            <AppText color="neutralMuted" style={styles.noticeText} variant="bodySm">
-              {COMMUNICATIONS_COPY.readOnOpenNotice}
+        <>
+          <ScrollView
+            contentContainerStyle={[
+              styles.content,
+              { paddingBottom: data.shareable ? spacing[20] : insets.bottom + spacing[32] },
+            ]}
+            style={styles.scroll}
+            testID="communication-detail"
+          >
+            <CommunicationPublisher dateLabel={formatInboxDate(data.publishedAt)} society={data.society} />
+            <AppText accessibilityRole="header" color="neutral" variant="headingLg">
+              {data.title}
             </AppText>
-          </View>
-        </ScrollView>
+            <CommunicationBody body={data.body} />
+            {data.attachments.length > 0 ? <View style={styles.rule} /> : null}
+            <CommunicationAttachments attachments={data.attachments} />
+            {data.shareable ? null : (
+              <View style={styles.microcopy}>
+                <AppText color="neutralMuted" testID="communication-not-shareable" variant="bodySm">
+                  {READ_SHARE_COPY.notShareable}
+                </AppText>
+                <View style={styles.notice}>
+                  <Ionicons color={colors.textNeutralMuted} name="information-circle-outline" size={18} />
+                  <AppText color="neutralMuted" style={styles.noticeText} variant="bodySm">
+                    {COMMUNICATIONS_COPY.readOnOpenNotice}
+                  </AppText>
+                </View>
+              </View>
+            )}
+          </ScrollView>
+          {data.shareable ? (
+            <View style={[styles.footer, { paddingBottom: insets.bottom + spacing[12] }]}>
+              <Button
+                accessibilityLabel={READ_SHARE_COPY.share}
+                fullWidth
+                label={READ_SHARE_COPY.share}
+                onPress={() =>
+                  share.open({
+                    communicationId: data.communicationId,
+                    society: data.society,
+                    title: data.title,
+                  })
+                }
+                size="lg"
+                testID="communication-share-button"
+              />
+            </View>
+          ) : null}
+        </>
       )}
+      {share.element}
     </View>
   );
 }
@@ -198,6 +241,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing[20],
     paddingTop: spacing[8],
   },
+  footer: {
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing[20],
+    paddingTop: spacing[12],
+  },
+  microcopy: {
+    gap: spacing[12],
+  },
   notice: {
     alignItems: "flex-start",
     backgroundColor: colors.surfaceMuted,
@@ -216,6 +267,9 @@ const styles = StyleSheet.create({
   rule: {
     backgroundColor: colors.divider,
     height: 1,
+  },
+  scroll: {
+    flex: 1,
   },
   skeletonFile: {
     height: 56,

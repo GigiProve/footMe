@@ -27,6 +27,10 @@ import type {
   CommunicationSociety,
   MyCommunicationDetail,
   MyCommunicationRow,
+  CommunicationProjection,
+  ReadStatusFilter,
+  ReadStatusPage,
+  SharedCommunicationContent,
   SocietyCommunicationDetail,
   SocietyCommunicationsPage,
 } from "./communications-types";
@@ -657,4 +661,207 @@ export async function uploadCommunicationAttachment(input: {
     sizeBytes: num(raw?.size_bytes),
     storagePath,
   };
+}
+
+// ── DAS-REV-38: Stato lettura, shared view e link pubblico ──────────────────
+
+export const READ_STATUS_PAGE_SIZE = 30;
+
+type RawReadRow = {
+  avatar_url: string | null;
+  full_name: string | null;
+  profile_id: string;
+  profile_openable: boolean | null;
+  read_at: string | null;
+  role_label: string | null;
+  team_label: string | null;
+};
+
+type RawReadPage = {
+  filtered?: { read?: number | string; total?: number | string; unread?: number | string } | null;
+  items?: RawReadRow[] | null;
+  next_cursor?: string | null;
+  summary?: {
+    read_count?: number | string;
+    recipient_count?: number | string;
+    unread_count?: number | string;
+    version?: string;
+  } | null;
+} | null;
+
+function count(value: unknown): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : 0;
+}
+
+/** §11: count e righe sono quelli del server, mai ricavati dalle pagine caricate. */
+export function mapReadStatusPage(raw: RawReadPage): ReadStatusPage {
+  return {
+    filtered: {
+      read: count(raw?.filtered?.read),
+      total: count(raw?.filtered?.total),
+      unread: count(raw?.filtered?.unread),
+    },
+    items: (raw?.items ?? [])
+      .filter((row) => !!row?.profile_id)
+      .map((row) => ({
+        avatarUrl: row.avatar_url ?? null,
+        fullName: row.full_name?.trim() || "",
+        profileId: row.profile_id,
+        profileOpenable: row.profile_openable === true,
+        readAt: row.read_at ?? null,
+        roleLabel: row.role_label?.trim() || null,
+        teamLabel: row.team_label?.trim() || null,
+      })),
+    nextCursor: raw?.next_cursor ?? null,
+    summary: {
+      readCount: count(raw?.summary?.read_count),
+      recipientCount: count(raw?.summary?.recipient_count),
+      unreadCount: count(raw?.summary?.unread_count),
+      version: raw?.summary?.version ?? "",
+    },
+  };
+}
+
+/**
+ * getCommunicationReadStatus (§10, §11). Autorizzazione e identità dal
+ * server (capability nominativa + intero ambito); qui solo contesto, filtro,
+ * query e cursore. Non scrive read_at (QA-015).
+ */
+export async function fetchCommunicationReadStatus(input: {
+  clubId: string;
+  communicationId: string;
+  cursor: string | null;
+  filter: ReadStatusFilter;
+  query: string;
+}): Promise<ReadStatusPage> {
+  const raw = await callRpc<RawReadPage>("fetch_society_communication_reads", {
+    p_club_id: input.clubId,
+    p_communication_id: input.communicationId,
+    p_cursor: input.cursor,
+    p_filter: input.filter,
+    p_limit: READ_STATUS_PAGE_SIZE,
+    p_query: input.query.trim() || null,
+  });
+
+  return mapReadStatusPage(raw);
+}
+
+type RawContent = {
+  attachments?: (Omit<RawAttachment, "storage_path"> & { storage_path?: string | null })[] | null;
+  body: string;
+  published_at: string;
+  society: { is_verified?: boolean; logo_url?: string | null; name: string };
+  title: string;
+};
+
+export function mapSharedContent(raw: RawContent): SharedCommunicationContent {
+  return {
+    attachments: (raw.attachments ?? []).map((attachment) => ({
+      ...mapAttachment({ ...attachment, storage_path: attachment.storage_path ?? "" }),
+      storagePath: attachment.storage_path ?? null,
+    })),
+    body: raw.body,
+    publishedAt: raw.published_at,
+    society: {
+      isVerified: raw.society?.is_verified === true,
+      logoUrl: raw.society?.logo_url ?? null,
+      name: raw.society?.name ?? "",
+    },
+    title: raw.title,
+  };
+}
+
+type RawProjection = {
+  communication?: RawContent | null;
+  communication_id?: string | null;
+  projection?: string | null;
+} | null;
+
+/** Un esito sconosciuto o incompleto è indisponibile: mai una proiezione inventata. */
+export function mapProjection(raw: RawProjection): CommunicationProjection {
+  if (raw?.projection === "personal" && raw.communication_id) {
+    return { communicationId: raw.communication_id, projection: "personal" };
+  }
+
+  if ((raw?.projection === "shared" || raw?.projection === "public") && raw.communication) {
+    return { content: mapSharedContent(raw.communication), projection: raw.projection };
+  }
+
+  return { projection: "unavailable" };
+}
+
+/**
+ * resolveCommunicationReference (§19). Il titolo di accesso è il messaggio
+ * che il lettore vede, mai il solo communication_id. Nessuna lettura qui:
+ * la proiezione personale la registra il dettaglio con l'ack della 36.
+ */
+export async function openSharedCommunication(messageId: string): Promise<CommunicationProjection> {
+  return mapProjection(await callRpc<RawProjection>("open_shared_communication", { p_message_id: messageId }));
+}
+
+/** Link aperto nell'app autenticata (§8): personale se destinatario, altrimenti pubblica. */
+export async function openCommunicationLink(token: string): Promise<CommunicationProjection> {
+  return mapProjection(await callRpc<RawProjection>("open_communication_link", { p_token: token }));
+}
+
+/**
+ * Copia link / Condividi tramite… (§20): il token stabile della
+ * Communication. `null` = non più condivisibile (§24).
+ */
+export async function fetchCommunicationPublicToken(communicationId: string): Promise<string | null> {
+  const raw = await callRpc<{ status?: string; token?: string } | null>("get_communication_public_link", {
+    p_communication_id: communicationId,
+  });
+
+  return raw?.status === "ok" && typeof raw.token === "string" && /^[0-9a-f]{64}$/.test(raw.token)
+    ? raw.token
+    : null;
+}
+
+/**
+ * Allegato della proiezione pubblica (§22, §25). Il bucket non ha policy
+ * anon: la Edge Function `communication-attachment` verifica token +
+ * appartenenza nel DB e firma lato server per 60 s. Il path non arriva mai
+ * al client. `unavailable` → riga «Allegato non disponibile»; guasto o rete →
+ * errore temporaneo, un nuovo tap ritenta.
+ */
+export const PUBLIC_ATTACHMENT_FUNCTION = "communication-attachment";
+
+export async function createPublicAttachmentUrl(token: string, attachmentId: string): Promise<string> {
+  const { data, error } = await supabase.functions.invoke(PUBLIC_ATTACHMENT_FUNCTION, {
+    body: { attachment_id: attachmentId, token },
+  });
+
+  if (error) {
+    throw new CommunicationsError("NETWORK", error.message);
+  }
+
+  const payload = (data ?? {}) as { status?: string; url?: unknown };
+
+  if (payload.status === "ok" && typeof payload.url === "string" && /^https:\/\//.test(payload.url)) {
+    return payload.url;
+  }
+
+  if (payload.status === "error") {
+    throw new CommunicationsError("NETWORK");
+  }
+
+  throw new CommunicationsError("UNAVAILABLE");
+}
+
+/**
+ * Lo stesso link aperto nell'app senza sessione (§8, §21: nessun login
+ * obbligatorio per leggere un contenuto condivisibile). RPC anon con la sola
+ * proiezione pubblica; mai il resolver personale.
+ */
+export async function fetchPublicCommunication(token: string): Promise<CommunicationProjection> {
+  const raw = await callRpc<{ communication?: RawContent | null; status?: string } | null>(
+    "fetch_public_communication",
+    { p_token: token },
+  );
+
+  return raw?.status === "ok" && raw.communication
+    ? { content: mapSharedContent(raw.communication), projection: "public" }
+    : { projection: "unavailable" };
 }

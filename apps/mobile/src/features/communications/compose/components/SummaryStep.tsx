@@ -2,7 +2,7 @@
  * Step 3 — Riepilogo (DAS-REV-37 §17; screen 04, 06).
  *
  * Due macroaree separate da spazio e divider, non da card: «Dettagli invio»
- * (Da, Destinatari con sintesi e count del server, Condivisione esterna) e
+ * (Da, Destinatari con sintesi e count del server, Condivisione — DAS-REV-38 §13) e
  * «Anteprima», che riusa il renderer della 36 — publisher, corpo, righe
  * allegato — sul payload esatto che verrà inviato, newline e ordine dei
  * file compresi. Nessuna data di invio inventata, nessuna Lettura, nessuna

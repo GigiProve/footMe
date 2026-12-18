@@ -55,6 +55,21 @@ export function buildContentUrl(
   return trimmed ? `${trimmed}/${path}` : `${APP_SCHEME_PREFIX}${contentType}/${contentId}`;
 }
 
+/**
+ * DAS-REV-38 §20, §25: il link pubblico di una Communication porta solo il
+ * token opaco del server (64 hex), mai il communication_id né un URL di
+ * Storage. Stessa origine dei contenuti; senza origine, lo schema dell'app.
+ */
+export function buildCommunicationUrl(token: string, origin: string = WEB_ORIGIN): string | null {
+  if (typeof token !== "string" || !/^[0-9a-f]{64}$/.test(token)) {
+    return null;
+  }
+
+  const trimmed = origin.trim().replace(/\/+$/, "");
+
+  return trimmed ? `${trimmed}/c/${token}` : `footme://c/${token}`;
+}
+
 /** §155: copia subito l'URL canonico; il chiamante mostra «Link copiato». */
 export async function copyContentLink(url: string): Promise<boolean> {
   try {

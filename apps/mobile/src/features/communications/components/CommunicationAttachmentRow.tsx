@@ -12,6 +12,11 @@
  * passa allo stesso stato locale: il corpo resta consultabile e la lettura già
  * registrata non cambia (QA-075, QA-076). Un errore di rete invece lascia la
  * riga com'è: un nuovo tap ritenta (§21), senza un pulsante nuovo.
+ *
+ * DAS-REV-38 §22: nella vista pubblica il file si autorizza con il token del
+ * link, non con il path (`resolveUrl`); nella shared view il path c'è solo se
+ * lo Storage lo concede via reference. Senza path né resolver la riga è
+ * «Allegato non disponibile»: mai un URL inventato.
  */
 import { useState } from "react";
 import { Linking, Pressable, StyleSheet, View } from "react-native";
@@ -22,16 +27,21 @@ import { AppText } from "../../../ui";
 import { COMMUNICATIONS_COPY } from "../communications-copy";
 import { attachmentAccessibilityLabel, attachmentKind, attachmentMeta } from "../communications-presentation";
 import { createAttachmentUrl, isAccessDeniedError } from "../communications-service";
-import type { CommunicationAttachment } from "../communications-types";
+import type { SharedCommunicationAttachment } from "../communications-types";
 
 type Props = {
-  attachment: CommunicationAttachment;
+  /** `CommunicationAttachment` è un caso particolare: `storagePath` sempre presente. */
+  attachment: SharedCommunicationAttachment;
+  /** Se presente sostituisce `createAttachmentUrl(storagePath)`. */
+  resolveUrl?: () => Promise<string>;
 };
 
-export function CommunicationAttachmentRow({ attachment }: Props) {
+export function CommunicationAttachmentRow({ attachment, resolveUrl }: Props) {
   const [failed, setFailed] = useState(false);
   const [opening, setOpening] = useState(false);
-  const isAvailable = attachment.isAvailable && !failed;
+  const storagePath = attachment.storagePath;
+  const canResolve = !!resolveUrl || !!storagePath;
+  const isAvailable = attachment.isAvailable && canResolve && !failed;
   const isPdf = attachmentKind(attachment.mimeType, attachment.fileName) === "PDF";
   const meta = attachmentMeta(attachment.mimeType, attachment.fileName, attachment.sizeBytes);
 
@@ -41,7 +51,7 @@ export function CommunicationAttachmentRow({ attachment }: Props) {
     setOpening(true);
 
     try {
-      const url = await createAttachmentUrl(attachment.storagePath);
+      const url = resolveUrl ? await resolveUrl() : await createAttachmentUrl(storagePath as string);
       await Linking.openURL(url);
     } catch (error) {
       if (isAccessDeniedError(error)) {

@@ -43,6 +43,17 @@ export function isShareContentType(value: unknown): value is FeedContentType {
 }
 
 /**
+ * DAS-REV-38 §15–§17: la Communication entra nello STESSO framework come
+ * tipo di reference in più. Non è un `FeedContentType`: non ha route
+ * `/content/[type]/[id]`, link per id o card del Feed. La apre il resolver
+ * delle Comunicazioni dal messaggio (`open_shared_communication`).
+ */
+export const COMMUNICATION_SHARE_TYPE = "communication" as const;
+
+/** Ogni tipo che `send_content_share` accetta. */
+export type ShareContentType = FeedContentType | typeof COMMUNICATION_SHARE_TYPE;
+
+/**
  * Preview compatta (§13): quanto basta a riconoscere il contenuto. Nessun
  * placeholder artificiale per i campi assenti (§16, §18): `null` vuol dire che
  * il componente non disegna quel blocco.
@@ -152,7 +163,7 @@ export type ShareSendResult = {
 
 export type SendContentShareInput = {
   batchId: string;
-  contentType: FeedContentType;
+  contentType: ShareContentType;
   contentId: string;
   text: string;
   destinations: ShareDestinationPayload[];

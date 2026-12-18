@@ -189,3 +189,73 @@ describe("ContentReferenceCard (HOM-09 §104–§118)", () => {
     expect(pushMock).not.toHaveBeenCalled();
   });
 });
+
+/** DAS-REV-38 §17, §19 (screen 09): la card Communication sullo stesso renderer. */
+describe("ContentReferenceCard — Communication (DAS-REV-38 §19)", () => {
+  const communicationMessage = (overrides: Partial<ConversationMessage> = {}) =>
+    makeMessage({
+      body: "Ti giro la comunicazione.",
+      content_ref_id: "comm-1",
+      content_ref_type: "communication",
+      content_snapshot: {
+        author_avatar_url: null,
+        author_identity_type: "society",
+        author_is_verified: true,
+        author_name: "AC Como",
+        excerpt: "L’allenamento di domani è anticipato alle ore 17:30.",
+        item_kind: "communication",
+        title: "Convocazione allenamento",
+      },
+      message_id: "msg-77",
+      ...overrides,
+    });
+
+  it("mostra Società con verifica, titolo, estratto e label «Comunicazione», col testo del mittente nella stessa unità", () => {
+    const tree = setup(communicationMessage());
+    const json = textOf(tree);
+
+    expect(json).toContain("AC Como");
+    expect(json).toContain("Profilo verificato");
+    expect(json).toContain("Convocazione allenamento");
+    expect(json).toContain("L’allenamento di domani");
+    expect(json).toContain("Comunicazione");
+    expect(json).toContain("Ti giro la comunicazione.");
+    expect(countTestId(tree, "content-reference-card")).toBe(1);
+    expect(countTestId(tree, "content-reference-text")).toBe(1);
+  });
+
+  it("niente action bar social dentro il Message (§19)", () => {
+    const json = textOf(setup(communicationMessage()));
+
+    expect(json).not.toMatch(/Mi piace|Commenta|Condividi/);
+  });
+
+  it("il tap apre la shared view dal MESSAGGIO, non dal communication_id", () => {
+    const tree = setup(communicationMessage());
+
+    pressTestId(tree, "communication-reference-open");
+
+    expect(pushMock).toHaveBeenCalledTimes(1);
+    expect(pushMock).toHaveBeenCalledWith("/comunicazioni/condivisa/msg-77");
+  });
+
+  it("non disponibile: stesso fallback dei contenuti Feed, testo del mittente conservato, nessuna preview", () => {
+    const tree = setup(communicationMessage({ content_available: false, content_snapshot: null }));
+    const json = textOf(tree);
+
+    expect(json).toContain("Contenuto non disponibile");
+    expect(json).toContain("Questo contenuto è stato eliminato o non è più disponibile.");
+    expect(json).toContain("Ti giro la comunicazione.");
+    expect(json).not.toContain("AC Como");
+    expect(json).not.toContain("Convocazione allenamento");
+    expect(countTestId(tree, "communication-reference-open")).toBe(0);
+    expect(countTestId(tree, "content-reference-unavailable")).toBe(1);
+  });
+
+  it("snapshot presente ma accesso negato dal server vale non disponibile (§17)", () => {
+    const tree = setup(communicationMessage({ content_available: false }));
+
+    expect(countTestId(tree, "content-reference-unavailable")).toBe(1);
+    expect(textOf(tree)).not.toContain("Convocazione allenamento");
+  });
+});

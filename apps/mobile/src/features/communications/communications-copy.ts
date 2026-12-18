@@ -41,7 +41,8 @@ export const COMMUNICATIONS_COPY = {
   // Dettaglio amministrativo (§20)
   recipientsLabel: "Destinatari",
   readsLabel: "Letture",
-  sharingLabel: "Condivisione esterna",
+  // DAS-REV-38 §13: un solo flag per PROLINK e link esterno → «Condivisione».
+  sharingLabel: "Condivisione",
   sharingAllowed: "Consentita",
   sharingNotAllowed: "Non consentita",
   contentTitle: "Contenuto",
@@ -87,9 +88,10 @@ export const COMPOSE_COPY = {
   attachmentPicker: "Non è stato possibile aprire i file. Riprova.",
   attachmentsWait: "Attendi il completamento degli allegati.",
   attachmentsFix: "Riprova o rimuovi gli allegati non caricati.",
-  shareLabel: "Consenti condivisione esterna",
+  // DAS-REV-38 §13: raccordo del significato del singolo flag (interno ed esterno).
+  shareLabel: "Consenti condivisione",
   shareHelper:
-    "Chi riceve la comunicazione potrà condividere un link accessibile anche fuori da PROLINK, inclusi gli allegati.",
+    "Chi riceve la comunicazione potrà condividerla su PROLINK e tramite un link accessibile anche fuori da PROLINK, inclusi gli allegati.",
   // Step 2 (§13-§16)
   stepAudience: "Destinatari",
   wholeSociety: "Tutta la Società",
@@ -116,7 +118,7 @@ export const COMPOSE_COPY = {
   detailsTitle: "Dettagli invio",
   from: "Da",
   recipientsLabel: "Destinatari",
-  shareRowLabel: "Condivisione esterna",
+  shareRowLabel: "Condivisione",
   shareAllowed: "Consentita",
   shareNotAllowed: "Non consentita",
   previewTitle: "Anteprima",
@@ -141,4 +143,73 @@ export const COMPOSE_COPY = {
   notAuthorizedTitle: "Non puoi creare comunicazioni",
   notAuthorizedBody: "Non hai i permessi per inviare comunicazioni per questa Società.",
   goBack: "Torna indietro",
+} as const;
+
+/** DAS-REV-38: lettura e condivisione. Le stringhe tra virgolette nella task sono alla lettera. */
+export const READ_SHARE_COPY = {
+  // Dettaglio amministrativo (§9)
+  readsOf: (read: number, total: number) => `${read} di ${total}`,
+  openReadStatus: "Apre lo stato di lettura",
+  // Stato lettura (§10, §11, §27)
+  readStatusTitle: "Stato lettura",
+  summaryLine: (read: number, unread: number) =>
+    `${read} ${read === 1 ? "letta" : "lette"} · ${unread} non ${unread === 1 ? "letta" : "lette"}`,
+  recipientsLine: (total: number) => (total === 1 ? "1 destinatario" : `${total} destinatari`),
+  searchPerson: "Cerca persona",
+  filterAll: "Tutti",
+  filterRead: "Lette",
+  filterUnread: "Non lette",
+  sectionRead: (n: number) => `Lette · ${n}`,
+  sectionUnread: (n: number) => `Non lette · ${n}`,
+  results: (n: number) => (n === 1 ? "1 risultato" : `${n} risultati`),
+  readAt: (when: string) => `Letta ${when}`,
+  unread: "Non letta",
+  noResultsTitle: "Nessun risultato",
+  noResultsBody: "Prova con un altro nome.",
+  emptyRead: "Nessuna persona ha ancora letto la comunicazione.",
+  emptyUnread: "Tutte le persone hanno letto la comunicazione.",
+  loadError: "Non è stato possibile caricare lo stato di lettura.",
+  refreshError: "Aggiornamento non riuscito. Riprova più tardi.",
+  retry: "Riprova",
+  // Dettaglio personale (§12)
+  share: "Condividi",
+  notShareable: "La comunicazione non è condivisibile.",
+  // Pannello e picker (§14–§18)
+  panelTitle: "Condividi",
+  sendOnProlink: "Invia su PROLINK",
+  copyLink: "Copia link",
+  externalShare: "Condividi tramite…",
+  linkCopied: "Link copiato",
+  linkError: "Non è stato possibile copiare il link.",
+  externalError: "Non è stato possibile aprire la condivisione.",
+  sourceUnavailable: "Questa comunicazione non è più disponibile per la condivisione.",
+  searchTargets: "Cerca persone o conversazioni",
+  optionalMessage: "Messaggio facoltativo",
+  optionalMessagePlaceholder: "Aggiungi un messaggio",
+  conversations: (n: number) => (n === 1 ? "1 conversazione" : `${n} conversazioni`),
+  noTargets: "Seleziona almeno una conversazione.",
+  send: "Invia",
+  sending: "Invio…",
+  sent: "Inviato",
+  sentTo: (n: number) => (n === 1 ? "Inviato" : `Inviato a ${n} conversazioni`),
+  sendFailed: "Invio non riuscito",
+  deliveryFailed: "Invio non riuscito",
+  deliveryFinal: "Non disponibile per i messaggi",
+  partialSummary: (ok: number, failed: number) =>
+    `${ok} ${ok === 1 ? "invio riuscito" : "invii riusciti"} · ${failed} da riprovare`,
+  partialFinal: (ok: number, failed: number) =>
+    `${ok} ${ok === 1 ? "invio riuscito" : "invii riusciti"} · ${failed} non ${failed === 1 ? "riuscito" : "riusciti"}`,
+  retryHelper: "Verrà riprovato solo l’invio non riuscito.",
+  retryHelperMany: "Verranno riprovati solo gli invii non riusciti.",
+  retrySend: "Riprova invio",
+  close: "Chiudi",
+  back: "Indietro",
+  groupKind: "Gruppo",
+  // Card in chat (§19)
+  cardLabel: "Comunicazione",
+  openCard: "Apre la comunicazione",
+  // Shared view (§12) e link (§21)
+  detailTitle: "Comunicazione",
+  publicUnavailable: "Questa comunicazione non è disponibile.",
+  loadContentError: "Non è stato possibile caricare la comunicazione.",
 } as const;

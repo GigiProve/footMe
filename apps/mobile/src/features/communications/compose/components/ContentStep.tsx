@@ -1,7 +1,7 @@
 /**
  * Step 1 — Comunicazione (DAS-REV-37 §10-§12; screen 01).
  *
- * Ordine fisso: Titolo, Messaggio, Allegati, Consenti condivisione esterna.
+ * Ordine fisso: Titolo, Messaggio, Allegati, Consenti condivisione (DAS-REV-38 §13: un flag per PROLINK e link).
  * Niente Categoria, Consenti risposte, rich text o template (§3, §10): una
  * superficie di scrittura, non una card che contiene altre card. Gli errori
  * stanno sotto il campo e non cancellano il testo; il contatore compare col

@@ -88,3 +88,39 @@ export function trackCommunicationSent(input: {
 export function trackCommunicationSendFailed(source: "dashboard" | "messages", category: string): void {
   trackEvent("communication_send_failed", { category, source });
 }
+
+// ── DAS-REV-38 §29 ─────────────────────────────────────────────────────────
+// Solo fatti tecnici: mai nomi, corpo, testo facoltativo, ricerche, token o
+// URL. Nessun open rate, share count o visita pubblica esposti in Dashboard:
+// questi eventi vanno al sink tecnico (oggi no-op).
+
+export function trackCommunicationReadStatusOpened(): void {
+  trackEvent("communication_read_status_opened", {});
+}
+
+export function trackCommunicationReadFilterUsed(filter: "all" | "read" | "unread", hasQuery: boolean): void {
+  trackEvent("communication_read_filter_used", { filter, has_query: hasQuery });
+}
+
+export type CommunicationShareEvent =
+  | { name: "communication_share_panel_opened" }
+  | { name: "communication_share_target_selected"; selected: boolean }
+  | { name: "communication_share_attempt"; deliveryCount: number; retry: boolean }
+  | { name: "communication_share_accepted"; okCount: number; total: number }
+  | { name: "communication_share_partial"; failedCount: number; okCount: number }
+  | { name: "communication_share_failed"; total: number }
+  | { name: "communication_link_copied" }
+  | { name: "communication_native_sheet_opened" }
+  | { name: "communication_shared_view_opened" }
+  | { name: "communication_public_link_opened" };
+
+export function trackCommunicationShare(event: CommunicationShareEvent): void {
+  const { name, ...rest } = event;
+  const props: Record<string, number | boolean> = {};
+
+  for (const [key, value] of Object.entries(rest)) {
+    props[key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)] = value as number | boolean;
+  }
+
+  trackEvent(name, props);
+}

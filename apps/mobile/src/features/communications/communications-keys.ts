@@ -9,7 +9,7 @@
  * `MESSAGING_QK.communications(profileId)`: la riconciliazione di Messaggi
  * (foreground, realtime) lo invalida già.
  */
-import type { AudienceIntent, CommunicationFilter } from "./communications-types";
+import type { AudienceIntent, CommunicationFilter, ReadStatusFilter } from "./communications-types";
 
 export const COMMUNICATIONS_QK = {
   mine: (profileId: string) => ["communications", profileId] as const,
@@ -23,6 +23,22 @@ export const COMMUNICATIONS_QK = {
     ["society-communications", actorId, clubId, "list", query] as const,
   societyDetail: (actorId: string, clubId: string, communicationId: string) =>
     ["society-communications", actorId, clubId, "detail", communicationId] as const,
+  /**
+   * DAS-REV-38 §11, §24: Stato lettura sotto la famiglia amministrativa
+   * (account + Società + avviso), con filtro e ricerca. `societyReadsAll`
+   * invalida tutte le combinazioni di un avviso insieme al dettaglio.
+   */
+  societyReadsAll: (actorId: string, clubId: string, communicationId: string) =>
+    ["society-communications", actorId, clubId, "reads", communicationId] as const,
+  societyReads: (actorId: string, clubId: string, communicationId: string, filter: ReadStatusFilter, query: string) =>
+    ["society-communications", actorId, clubId, "reads", communicationId, filter, query] as const,
+  /**
+   * DAS-REV-38 §4, §24: proiezioni condivisa e pubblica in famiglie proprie,
+   * per account: mai la cache del dettaglio personale o amministrativo.
+   */
+  shared: (profileId: string, messageId: string) => ["communication-shared", profileId, "message", messageId] as const,
+  publicLink: (profileId: string, token: string) => ["communication-shared", profileId, "link", token] as const,
+  sharedAll: (profileId: string) => ["communication-shared", profileId] as const,
   /** Tutte le Società dell'actor: un read personale può cambiare le Letture (§17). */
   societyAll: (actorId: string) => ["society-communications", actorId] as const,
   /**

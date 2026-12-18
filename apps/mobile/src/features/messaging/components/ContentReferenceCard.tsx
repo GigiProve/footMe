@@ -17,6 +17,13 @@
  * (§115, §117–§118), e il testo scritto dall'utente resta (§116).
  *
  * Il contact card esistente usa `Text` grezzo: non si imita (CLAUDE.md, UI rules).
+ *
+ * DAS-REV-38 §19 (screen 09): `content_ref_type = "communication"` è un terzo
+ * ramo, sullo stesso contenitore: Società + verifica, titolo, una riga di
+ * estratto, label «Comunicazione», e nessuna action bar social. Il tap apre la
+ * shared view dal MESSAGGIO (il resolver valida accesso e reference); se non è
+ * disponibile vale lo stesso fallback dei contenuti Feed, col testo conservato.
+ * Il ramo Feed non cambia.
  */
 
 import { Pressable, StyleSheet, View } from "react-native";
@@ -24,7 +31,14 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
 
 import { colors, radius, spacing } from "../../../theme/tokens";
-import { AppText } from "../../../ui";
+import { AppText, Avatar, VerifiedCheck } from "../../../ui";
+import {
+  communicationReferenceAccessibilityLabel,
+  isCommunicationReference,
+  readCommunicationReference,
+} from "../../communications/communication-reference";
+import { READ_SHARE_COPY } from "../../communications/communications-copy";
+import { COMMUNICATIONS_HREFS } from "../../communications/communications-routes";
 import { contentDetailHref } from "../../feed/content-routes";
 import { SharePreviewCard } from "../../share/components/SharePreviewCard";
 import {
@@ -40,27 +54,132 @@ type ContentReferenceCardProps = {
   timestamp: string;
 };
 
-export function ContentReferenceCard({
-  isOwnMessage,
-  message,
-  timestamp,
-}: ContentReferenceCardProps) {
+export function ContentReferenceCard(props: ContentReferenceCardProps) {
+  return isCommunicationReference(props.message) ? (
+    <CommunicationReferenceCard {...props} />
+  ) : (
+    <FeedReferenceCard {...props} />
+  );
+}
+
+/** Testo facoltativo del mittente: stessa fascia per ogni tipo di reference (§95–§97). */
+function ReferenceText({ isOwnMessage, text }: { isOwnMessage: boolean; text: string }) {
+  if (!text) {
+    return null;
+  }
+
+  return (
+    <View
+      style={[styles.textArea, isOwnMessage ? styles.textAreaOwn : styles.textAreaOther]}
+      testID="content-reference-text"
+    >
+      <AppText color={isOwnMessage ? "accentStrong" : "primary"} variant="bodySm">
+        {text}
+      </AppText>
+    </View>
+  );
+}
+
+/** Fallback condiviso (§115, §117–§118): nessun motivo, nessuna preview. */
+function ReferenceUnavailable({ timestamp }: { timestamp: string }) {
+  return (
+    <View
+      accessible
+      accessibilityLabel={`${SHARE_COPY.unavailableTitle}. ${SHARE_COPY.unavailableBody}`}
+      style={styles.card}
+      testID="content-reference-unavailable"
+    >
+      <View style={styles.unavailableRow}>
+        <View style={styles.unavailableIcon}>
+          <Ionicons color={colors.textMuted} name="document-text-outline" size={24} />
+        </View>
+        <View style={styles.unavailableText}>
+          <AppText variant="titleSm">{SHARE_COPY.unavailableTitle}</AppText>
+          <AppText color="secondary" variant="bodySm">
+            {SHARE_COPY.unavailableBody}
+          </AppText>
+        </View>
+      </View>
+      <AppText color="muted" style={styles.timestamp} variant="caption">
+        {timestamp}
+      </AppText>
+    </View>
+  );
+}
+
+function CommunicationReferenceCard({ isOwnMessage, message, timestamp }: ContentReferenceCardProps) {
+  const router = useRouter();
+  const reference = readCommunicationReference(message);
+  const text = message.body.trim();
+
+  return (
+    <View style={styles.container} testID="content-reference-card">
+      <ReferenceText isOwnMessage={isOwnMessage} text={text} />
+
+      {reference.available ? (
+        <Pressable
+          accessibilityHint={READ_SHARE_COPY.openCard}
+          accessibilityLabel={communicationReferenceAccessibilityLabel(
+            reference.preview,
+            READ_SHARE_COPY.cardLabel,
+          )}
+          accessibilityRole="button"
+          onPress={() => router.push(COMMUNICATIONS_HREFS.shared(reference.messageId) as never)}
+          style={({ pressed }) => [styles.card, pressed ? styles.pressed : null]}
+          testID="communication-reference-open"
+        >
+          <View style={styles.communicationRow}>
+            <Avatar
+              name={reference.preview.societyName}
+              size="md"
+              square
+              tone="ink"
+              uri={reference.preview.logoUrl}
+            />
+            <View style={styles.communicationText}>
+              <View style={styles.societyLine}>
+                <AppText numberOfLines={1} style={styles.societyName} variant="titleSm">
+                  {reference.preview.societyName}
+                </AppText>
+                {reference.preview.isVerified ? <VerifiedCheck size={14} /> : null}
+              </View>
+              <AppText numberOfLines={2} variant="titleSm">
+                {reference.preview.title}
+              </AppText>
+              {reference.preview.excerpt ? (
+                <AppText color="secondary" numberOfLines={1} variant="bodySm">
+                  {reference.preview.excerpt}
+                </AppText>
+              ) : null}
+            </View>
+          </View>
+          <View style={styles.communicationFooter}>
+            <View style={styles.cardLabel}>
+              <Ionicons color={colors.textMuted} name="megaphone-outline" size={14} />
+              <AppText color="muted" variant="caption">
+                {READ_SHARE_COPY.cardLabel}
+              </AppText>
+            </View>
+            <AppText color="muted" variant="caption">
+              {timestamp}
+            </AppText>
+          </View>
+        </Pressable>
+      ) : (
+        <ReferenceUnavailable timestamp={timestamp} />
+      )}
+    </View>
+  );
+}
+
+function FeedReferenceCard({ isOwnMessage, message, timestamp }: ContentReferenceCardProps) {
   const router = useRouter();
   const reference = readContentReference(message);
   const text = message.body.trim();
 
   return (
     <View style={styles.container} testID="content-reference-card">
-      {text ? (
-        <View
-          style={[styles.textArea, isOwnMessage ? styles.textAreaOwn : styles.textAreaOther]}
-          testID="content-reference-text"
-        >
-          <AppText color={isOwnMessage ? "accentStrong" : "primary"} variant="bodySm">
-            {text}
-          </AppText>
-        </View>
-      ) : null}
+      <ReferenceText isOwnMessage={isOwnMessage} text={text} />
 
       {reference.available ? (
         <Pressable
@@ -83,27 +202,7 @@ export function ContentReferenceCard({
           </AppText>
         </Pressable>
       ) : (
-        <View
-          accessible
-          accessibilityLabel={`${SHARE_COPY.unavailableTitle}. ${SHARE_COPY.unavailableBody}`}
-          style={styles.card}
-          testID="content-reference-unavailable"
-        >
-          <View style={styles.unavailableRow}>
-            <View style={styles.unavailableIcon}>
-              <Ionicons color={colors.textMuted} name="document-text-outline" size={24} />
-            </View>
-            <View style={styles.unavailableText}>
-              <AppText variant="titleSm">{SHARE_COPY.unavailableTitle}</AppText>
-              <AppText color="secondary" variant="bodySm">
-                {SHARE_COPY.unavailableBody}
-              </AppText>
-            </View>
-          </View>
-          <AppText color="muted" style={styles.timestamp} variant="caption">
-            {timestamp}
-          </AppText>
-        </View>
+        <ReferenceUnavailable timestamp={timestamp} />
       )}
     </View>
   );
@@ -115,6 +214,25 @@ const styles = StyleSheet.create({
     gap: spacing[8],
     padding: spacing[12],
   },
+  cardLabel: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing[4],
+  },
+  communicationFooter: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  communicationRow: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: spacing[12],
+  },
+  communicationText: {
+    flex: 1,
+    gap: spacing[4],
+  },
   container: {
     borderColor: colors.border,
     borderRadius: radius[16],
@@ -124,6 +242,14 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.85,
+  },
+  societyLine: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing[4],
+  },
+  societyName: {
+    flexShrink: 1,
   },
   textArea: {
     paddingHorizontal: spacing[14],

@@ -17,6 +17,7 @@ describe("routeAccess (HOM-15 §293–§296)", () => {
     expect(routeAccess(["(auth)", "sign-in"])).toBe("public");
     expect(routeAccess(["(auth)", "welcome"])).toBe("public");
     expect(routeAccess(["event", "[publicId]"])).toBe("public");
+    expect(routeAccess(["c", "[token]"])).toBe("public");
     expect(routeAccess(["team-invite", "[token]"])).toBe("public");
     expect(routeAccess(["society-invite", "[token]"])).toBe("public");
     expect(routeAccess(["assistito-invite", "[token]"])).toBe("public");

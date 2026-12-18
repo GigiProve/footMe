@@ -42,6 +42,9 @@ vi.mock("expo-router", async () => {
   };
 });
 
+/* Il dettaglio importa il flusso Condividi (share-links → expo-clipboard), che non si carica nei test. */
+vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn() }));
+
 vi.mock("../auth/use-session", () => ({
   useSession: () => ({ profile: { id: "mario" } }),
 }));
@@ -261,7 +264,10 @@ describe("Inbox Comunicazioni (screen 01, 05, 06, 07)", () => {
 });
 
 describe("Dettaglio destinatario (screen 02, 08)", () => {
-  it("02: publisher, titolo, corpo, PDF e microcopy; niente NON LETTA, Ho letto, risposta o condivisione", async () => {
+  it("04: publisher, titolo, corpo, PDF e microcopy; niente NON LETTA, Ho letto, risposta o condivisione", async () => {
+    /* DAS-REV-38 §12: la condivisione è governata da `shareable`; il caso con
+       Condividi è coperto in `share/communication-share.test.tsx`. */
+    serviceMocks.fetchMyCommunication.mockResolvedValue(myDetail({ shareable: false }));
     const tree = await render(<CommunicationDetailScreen communicationId="c1" />);
     const all = texts(tree);
 
@@ -272,11 +278,12 @@ describe("Dettaglio destinatario (screen 02, 08)", () => {
       "Allegati",
       "Programma allenamento.pdf",
       "PDF · 240 KB",
+      "La comunicazione non è condivisibile.",
       "La comunicazione viene segnata come letta quando la apri.",
     ]));
-    expect(all.some((text) => /NON LETTA|Ho letto|Rispondi|Condividi|Conferma presa visione/i.test(text))).toBe(false);
+    expect(all.some((text) => /NON LETTA|Ho letto|Rispondi|Condividi$|Conferma presa visione/i.test(text))).toBe(false);
+    expect(hasTestID(tree, "communication-share-button")).toBe(false);
     expect(tree.root.findAll((node) => String(node.type) === "TextInput")).toHaveLength(0);
-    /* §8: shareable true non accende nessuna condivisione. */
     expect(icons(tree).some((name) => /share|ellipsis/.test(name))).toBe(false);
   });
 
@@ -428,7 +435,7 @@ describe("DAS-REV-37: Crea comunicazione e ritorno dall'invio (§5, §22)", () =
 });
 
 describe("Dettaglio amministrativo (screen 04)", () => {
-  it("Destinatari, Letture 19 di 26, Condivisione; nessun chevron; nessuna lettura personale", async () => {
+  it("Destinatari, Letture 19 di 26, Condivisione; chevron solo su Letture; nessuna lettura personale", async () => {
     routerMocks.params = { clubId: "club-1" };
     const tree = await render(<SocietyCommunicationDetailScreen communicationId="c1" />);
     const all = texts(tree);
@@ -440,13 +447,14 @@ describe("Dettaglio amministrativo (screen 04)", () => {
       "26 persone",
       "Letture",
       "19 di 26",
-      "Condivisione esterna",
+      "Condivisione",
       "Non consentita",
       "Contenuto",
       BODY,
       "Programma allenamento.pdf",
     ]));
-    expect(icons(tree)).not.toContain("chevron-forward");
+    /* DAS-REV-38 §9: la sola riga Letture (readCount non null) apre Stato lettura. */
+    expect(icons(tree).filter((name) => name === "chevron-forward")).toHaveLength(1);
     expect(all.some((text) => /%|Categoria|ultimo lettore/i.test(text))).toBe(false);
     expect(serviceMocks.markMyCommunicationRead).not.toHaveBeenCalled();
     expect(serviceMocks.fetchSocietyCommunication).toHaveBeenCalledWith({ clubId: "club-1", communicationId: "c1" });
@@ -459,6 +467,7 @@ describe("Dettaglio amministrativo (screen 04)", () => {
 
     expect(texts(tree)).not.toContain("Letture");
     expect(texts(tree).some((text) => /di 26/.test(text))).toBe(false);
+    expect(icons(tree)).not.toContain("chevron-forward");
   });
 
   it("fuori scope: stato sicuro, nessun ripiego sul dettaglio personale (QA-043, §10)", async () => {
