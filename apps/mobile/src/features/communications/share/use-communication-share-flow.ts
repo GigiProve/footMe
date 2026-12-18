@@ -21,14 +21,20 @@
  *    (rivalida la disponibilità, §14, §24) e non aspettano le conversazioni;
  *  • nessun `record_content_share_event`: per le Communication non esistono
  *    metriche di condivisione (§29). Gli analytics sono solo fatti tecnici.
+ *
+ * DAS-REV-39 §26: lo stesso flusso serve la Società proprietaria (`target.admin`). Invia su
+ * PROLINK, Copia link e Condividi tramite… sono gli STESSI percorsi (il server li consente
+ * ora anche all'amministratore, se shareable); in più `createPost` apre il composer Post.
  */
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, InteractionManager, Platform } from "react-native";
+import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { useToast } from "../../../ui";
 import { useSession } from "../../auth/use-session";
 import { MESSAGING_QK } from "../../messaging/messaging-keys";
+import { communicationComposerHref } from "../../post-composer/composer-routes";
 import {
   composeStatusOf,
   deliveredConversationIds,
@@ -67,6 +73,7 @@ export function useCommunicationShareFlow(input: {
   const profileId = profile?.id ?? "";
   const queryClient = useQueryClient();
   const { showToast } = useToast();
+  const router = useRouter();
 
   const [batchId] = useState(newShareId);
   // §24, QA-070: un flusso nasce per un actor; se la sessione cambia non gli si attribuisce nulla.
@@ -233,6 +240,28 @@ export function useCommunicationShareFlow(input: {
     }
   };
 
+  /**
+   * DAS-REV-39 §27: «Crea post da questa comunicazione». Chiude il pannello e, a Modal chiuso,
+   * apre il composer Post sull'id della Communication: nessun testo nell'URL, nessuna
+   * pubblicazione — il prefill lo carica il composer dal server, che rivalida accesso e
+   * capability Post. Non è una condivisione: nessun invio, nessun analytics di share.
+   */
+  const createPost = () => {
+    const admin = target.admin;
+
+    if (!admin?.canCreatePost) {
+      return;
+    }
+
+    setNotice(null);
+    afterModalClosed(() => {
+      closeAll();
+      router.push(
+        communicationComposerHref({ clubId: admin.clubId, communicationId: target.communicationId }) as never,
+      );
+    });
+  };
+
   const retryNotice = () => {
     if (notice?.retry === "copy") {
       void copyLink();
@@ -397,6 +426,7 @@ export function useCommunicationShareFlow(input: {
     back,
     closeAll,
     copyLink: () => void copyLink(),
+    createPost,
     deliveryCount: deliveryCount(selected, batchId),
     externalShare: () => void externalShare(),
     flushPending,

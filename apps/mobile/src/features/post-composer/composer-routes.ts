@@ -82,6 +82,26 @@ export function repostComposerHref({
   return `${COMPOSER_PATH}?${query.join("&")}`;
 }
 
+/**
+ * DAS-REV-39 §27 (decisione 9): «Crea post da questa comunicazione» apre lo STESSO composer
+ * (`/post-compose`), nessuna route nuova. La route porta SOLO gli id: il testo lo carica il
+ * composer dal server, che rivalida accesso e `content_create` a ogni apertura. L'origin
+ * verso il server è `SOCIETY_PROFILE`; `COMMUNICATION` è solo analytics (vedi
+ * `ComposerCommunicationEntry`).
+ */
+export function communicationComposerHref({
+  clubId,
+  communicationId,
+}: {
+  clubId: string;
+  communicationId: string;
+}): string {
+  return (
+    `${COMPOSER_PATH}?mode=communication&clubId=${encodeURIComponent(clubId)}` +
+    `&sourceId=${encodeURIComponent(communicationId)}&origin=SOCIETY_PROFILE`
+  );
+}
+
 /** §243–§244: l'origine della superficie da cui si è aperto il Condividi → quella del composer. */
 export function composerOriginForContent(origin: ContentOrigin | null): ComposerOrigin {
   switch (origin) {
@@ -158,6 +178,27 @@ export function parseComposerReference(
   }
 
   return { contentId: id, contentType: type };
+}
+
+/**
+ * DAS-REV-39 §27: la Communication d'origine, o `null`. Servono entrambi gli id, e `mode`
+ * deve essere esattamente `communication`: un link monco non apre un composer senza Società.
+ */
+export function isCommunicationEntry(params: SearchParams): boolean {
+  return first(params.mode) === "communication";
+}
+
+export function parseComposerCommunication(
+  params: SearchParams,
+): { clubId: string; communicationId: string } | null {
+  const clubId = first(params.clubId);
+  const communicationId = first(params.sourceId);
+
+  if (first(params.mode) !== "communication" || !clubId || !communicationId) {
+    return null;
+  }
+
+  return { clubId, communicationId };
 }
 
 /** `null` se tipo o id mancano o il tipo non è un Post modificabile: lo schermo mostra «non disponibile». */

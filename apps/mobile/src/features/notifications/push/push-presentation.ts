@@ -7,6 +7,7 @@
  * le Push che iOS/Android hanno negato.
  */
 
+import { COMMUNICATIONS_HREFS } from "../../communications/communications-routes";
 import { isUuid, type ConversationLink } from "../conversation-target-presentation";
 
 export type PushPermissionState = "granted" | "denied" | "undetermined" | "unsupported";
@@ -151,6 +152,33 @@ export function extractConversationPush(data: unknown): ConversationPushPayload 
   }
 
   return { conversationId, kind, periodId: typeof period === "string" ? period : null };
+}
+
+/**
+ * DAS-REV-39 §24 (decisione 8): la push di una Communication ricevuta porta
+ * `{communication_id, kind: "communication"}`, niente testo e nessuna riga del Centro.
+ * Si accetta solo un uuid: il valore finisce in un path, e un id non è comunque una
+ * capability (il dettaglio personale rivalida l'accesso).
+ */
+export function extractCommunicationPush(data: unknown): { communicationId: string } | null {
+  const record = conversationPushRecord(data);
+  const communicationId = record?.communication_id;
+
+  if (!record || record.kind !== "communication" || !isUuid(communicationId)) {
+    return null;
+  }
+
+  return { communicationId };
+}
+
+/** Il tap apre il dettaglio PERSONALE (`/comunicazioni/<id>`), mai quello amministrativo. */
+export function communicationPushHref(payload: { communicationId: string }): string {
+  return COMMUNICATIONS_HREFS.myDetail(payload.communicationId);
+}
+
+/** Alla ricezione di una push Communication si rileggono Inbox e badge, come per la chat. */
+export function isCommunicationPush(data: unknown): boolean {
+  return extractCommunicationPush(data) !== null;
 }
 
 /** L'intento da passare al resolver: la push ordinaria è `message`, Archive/Reactivate `lifecycle`. */

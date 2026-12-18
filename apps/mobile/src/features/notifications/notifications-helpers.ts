@@ -193,6 +193,8 @@ export function iconNameForCategory(
  */
 export function iconNameForNotificationType(type: string, category: NotificationCategory): string {
   if (type === "scheduled_content_failed") return "alert-circle-outline";
+  // DAS-REV-39 §23: stesso segnale d'allarme della programmata di contenuto, categoria Sistema.
+  if (type === "communication_schedule_failed") return "alert-circle-outline";
   if (type === "scheduled_content_published") return "calendar-outline";
   return iconNameForCategory(category);
 }

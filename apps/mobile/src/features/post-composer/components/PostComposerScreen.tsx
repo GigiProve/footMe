@@ -40,6 +40,12 @@
  * In Modifica di un Post con reference la stessa card compare in sola lettura, senza
  * X né sostituzione (§160–§162).
  *
+ * DAS-REV-39 §27 (screen 16): `?mode=communication&clubId=&sourceId=` apre lo STESSO composer
+ * con il testo della Communication già nel body (titolo come prima riga) e la Società
+ * proprietaria come identità fissa: la riga identità non è selezionabile. Nessun allegato,
+ * nessuna pubblicazione implicita: «Pubblica» resta l'azione esplicita. Senza la capability
+ * Post, o con la Communication non più leggibile, il composer non si apre.
+ *
  * HOM-06.2 (bozze e programmazione) nello STESSO composer, senza un secondo (§83):
  *  • «Pubblicazione · Ora ›» sopra la toolbar, solo se l'identity ha
  *    `can_schedule_content` (§84–§85); la CTA segue la scelta: Pubblica / Programma
@@ -102,6 +108,7 @@ import {
   scheduleBlockReason,
   shouldShowRichPreview,
   tagSummary,
+  COMPOSER_COMMUNICATION_UNAVAILABLE_COPY,
   COMPOSER_NOT_FOUND_COPY,
   COMPOSER_VIDEO_PREPARING_COPY,
 } from "../composer-presentation";
@@ -109,6 +116,8 @@ import type { ComposerState } from "../composer-reducer";
 import {
   COMPOSER_FALLBACK_HREF,
   contentOriginForComposer,
+  isCommunicationEntry,
+  parseComposerCommunication,
   parseComposerCreateParams,
   parseComposerEditParams,
   parseComposerReference,
@@ -192,7 +201,12 @@ export function PostComposerScreen({ kind, search }: PostComposerScreenProps) {
   // Modifica con parametri inutilizzabili: nessuna query, «non disponibile».
   const isBrokenEdit = kind === "edit" && editParams === null;
 
+  const communicationEntry = kind === "create" ? parseComposerCommunication(search) : null;
+  // DAS-REV-39 §27: `mode=communication` senza i due id non ripiega su un composer normale.
+  const isBrokenCommunication = kind === "create" && isCommunicationEntry(search) && communicationEntry === null;
+
   const source = usePostComposerSource({
+    communication: communicationEntry,
     // §147: una bozza, un programmato o un fallito si riapre nello stesso composer di creazione.
     draftRef: kind === "create" ? parseDraftRef(search) : null,
     edit: editParams
@@ -202,7 +216,7 @@ export function PostComposerScreen({ kind, search }: PostComposerScreenProps) {
     origin: createParams.origin,
     // HOM-10 §14: «Condividi → Repost» apre questo stesso composer sull'originale.
     reference: kind === "create" ? parseComposerReference(search) : null,
-    userId: isBrokenEdit ? "" : userId,
+    userId: isBrokenEdit || isBrokenCommunication ? "" : userId,
   });
 
   // §122–127: indietro alla superficie d'origine; senza stack, la Home.
@@ -216,6 +230,10 @@ export function PostComposerScreen({ kind, search }: PostComposerScreenProps) {
 
   if (isBrokenEdit) {
     return <ComposerMessage message={COMPOSER_NOT_FOUND_COPY} onClose={close} />;
+  }
+
+  if (isBrokenCommunication) {
+    return <ComposerMessage message={COMPOSER_COMMUNICATION_UNAVAILABLE_COPY} onClose={close} />;
   }
 
   if (source.status === "loading") {
@@ -233,7 +251,7 @@ export function PostComposerScreen({ kind, search }: PostComposerScreenProps) {
 
     return (
       <ComposerMessage
-        message={errorCopy(source.code, kind)}
+        message={source.message ?? errorCopy(source.code, kind)}
         onClose={close}
         onRetry={retryable ? source.retry : undefined}
       />
@@ -542,10 +560,12 @@ function PostComposerForm({ initialState, userId, profileId, onClose }: PostComp
             identity={state.identity}
             onPress={() => setPublishAsOpen(true)}
             selectable={hasIdentityChoice(state) && !isPublishing}
-            showContext={isRepost}
+            // Screen 16 (DAS-REV-39 §27): sotto il nome della Società compare «Società».
+            showContext={isRepost || state.communication !== null}
             // §38–§39: l'identità che ha perso il permesso resta (il testo non si tocca) ma non finge di essere valida.
             unauthorized={
-              isRepost && !state.identities.some((candidate) => sameRepostIdentity(candidate, state.identity))
+              (isRepost || state.communication !== null) &&
+              !state.identities.some((candidate) => sameRepostIdentity(candidate, state.identity))
             }
           />
         ) : null}

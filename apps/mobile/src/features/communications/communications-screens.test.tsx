@@ -13,8 +13,9 @@ import type {
   CommunicationsPage,
   MyCommunicationDetail,
   MyCommunicationRow,
-  SocietyCommunicationDetail,
+  SentSocietyCommunicationDetail,
   SocietyCommunicationRow,
+  SocietyCommunicationsPage,
 } from "./communications-types";
 import { CommunicationsInboxPane } from "./components/CommunicationsInboxPane";
 import { CommunicationDetailScreen } from "./detail/CommunicationDetailScreen";
@@ -32,6 +33,12 @@ const routerMocks = vi.hoisted(() => ({
 }));
 
 /* useFocusEffect esegue la callback al mount: la schermata è a fuoco. */
+// DAS-REV-39: il dettaglio amministrativo usa il toast (Duplica).
+vi.mock("../../ui", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return { ...actual, useToast: () => ({ showToast: () => undefined }) };
+});
+
 vi.mock("expo-router", async () => {
   const ReactModule = await import("react");
   return {
@@ -62,7 +69,7 @@ const serviceMocks = vi.hoisted(() => ({
   createAttachmentUrl: vi.fn(),
   fetchMyCommunication: vi.fn(),
   fetchMyCommunicationsPage: vi.fn(),
-  fetchSocietyCommunication: vi.fn(),
+  fetchSocietyCommunicationDetail: vi.fn(),
   fetchSocietyCommunicationsPage: vi.fn(),
   markMyCommunicationRead: vi.fn(),
 }));
@@ -120,16 +127,52 @@ const INBOX: MyCommunicationRow[] = [
 
 const page = <T,>(items: T[], hasMore = false): CommunicationsPage<T> => ({ hasMore, items });
 
-const adminDetail = (patch: Partial<SocietyCommunicationDetail> = {}): SocietyCommunicationDetail => ({
+/** DAS-REV-39: riga e pagina del Centro nella forma nuova (stato, cursore, can_draft). */
+const centerRow = (
+  patch: Partial<SocietyCommunicationRow> & { communicationId: string; title: string },
+): SocietyCommunicationRow => {
+  const at = new Date().toISOString();
+
+  return {
+    audienceLabel: null,
+    failed: false,
+    publishedAt: at,
+    recipientCount: null,
+    scheduledAt: null,
+    scheduledTimezone: null,
+    sortAt: at,
+    status: "sent",
+    updatedAt: at,
+    ...patch,
+  };
+};
+const centerPage = (
+  items: SocietyCommunicationRow[],
+  patch: Partial<SocietyCommunicationsPage> = {},
+): SocietyCommunicationsPage => ({
+  canDraft: false,
+  canSend: false,
+  hasMore: false,
+  items,
+  nextCursor: null,
+  ...patch,
+});
+
+/** DAS-REV-39 §24: il dettaglio amministrativo è un'unione per `status`; qui il ramo SENT, senza azioni. */
+const adminDetail = (patch: Partial<SentSocietyCommunicationDetail> = {}): SentSocietyCommunicationDetail => ({
   attachments: [PDF],
   audienceLabel: "Prima squadra",
   body: BODY,
+  canCreatePost: false,
+  canDuplicate: false,
+  canShare: false,
   communicationId: "c1",
   publishedAt: new Date().toISOString(),
   readCount: 19,
   recipientCount: 26,
   shareable: false,
   society: SOCIETY,
+  status: "sent",
   title: "Convocazione allenamento",
   ...patch,
 });
@@ -178,11 +221,11 @@ beforeEach(() => {
     firstRead: true,
     readAt: "2026-12-18T13:40:00Z",
   });
-  serviceMocks.fetchSocietyCommunication.mockResolvedValue(adminDetail());
+  serviceMocks.fetchSocietyCommunicationDetail.mockResolvedValue(adminDetail());
   serviceMocks.fetchSocietyCommunicationsPage.mockResolvedValue(
-    page<SocietyCommunicationRow>([
-      { audienceLabel: "Prima squadra", communicationId: "c1", publishedAt: new Date().toISOString(), recipientCount: 26, title: "Convocazione allenamento" },
-      { audienceLabel: "Tutta la Società", communicationId: "c2", publishedAt: new Date().toISOString(), recipientCount: 84, title: "Chiusura centro sportivo" },
+    centerPage([
+      centerRow({ audienceLabel: "Prima squadra", communicationId: "c1", recipientCount: 26, title: "Convocazione allenamento" }),
+      centerRow({ audienceLabel: "Tutta la Società", communicationId: "c2", recipientCount: 84, title: "Chiusura centro sportivo" }),
     ]),
   );
 });
@@ -358,18 +401,23 @@ describe("Centro della Società (screen 03)", () => {
 
     expect(all).toEqual(expect.arrayContaining([
       "Comunicazioni",
-      "Le comunicazioni inviate dalla Società.",
+      "Le comunicazioni della Società.",
       "Convocazione allenamento",
       "Prima squadra · 26 destinatari",
       "Tutta la Società · 84 destinatari",
     ]));
     expect(all.some((text) => /Crea|Nuova comunicazione/.test(text))).toBe(false);
     expect(hasTestID(tree, "communication-unread-dot")).toBe(false);
-    expect(serviceMocks.fetchSocietyCommunicationsPage).toHaveBeenCalledWith({ clubId: "club-1", cursor: null, query: "" });
+    expect(serviceMocks.fetchSocietyCommunicationsPage).toHaveBeenCalledWith({
+      clubId: "club-1",
+      cursor: null,
+      query: "",
+      status: "all",
+    });
   });
 
   it("vuoto senza CTA finché la 37 non esiste (QA-085)", async () => {
-    serviceMocks.fetchSocietyCommunicationsPage.mockResolvedValue(page([]));
+    serviceMocks.fetchSocietyCommunicationsPage.mockResolvedValue(centerPage([]));
     const tree = await render(<SocietyCommunicationsCenterScreen />);
 
     expect(texts(tree)).toContain("Nessuna comunicazione");
@@ -387,19 +435,20 @@ describe("Centro della Società (screen 03)", () => {
 
 describe("DAS-REV-37: Crea comunicazione e ritorno dall'invio (§5, §22)", () => {
   it("Centro: la CTA c'è solo se il server dice che l'actor può inviare, e apre il composer della Società", async () => {
-    serviceMocks.fetchSocietyCommunicationsPage.mockResolvedValue({ ...page<SocietyCommunicationRow>([]), canSend: false });
+    serviceMocks.fetchSocietyCommunicationsPage.mockResolvedValue(centerPage([], { canSend: false }));
     const without = await render(<SocietyCommunicationsCenterScreen />);
     expect(texts(without)).not.toContain("Crea comunicazione");
     expect(texts(without).some((text) => /Crea comunicazione/.test(text))).toBe(false);
 
-    serviceMocks.fetchSocietyCommunicationsPage.mockResolvedValue({
-      ...page<SocietyCommunicationRow>([
-        { audienceLabel: "Prima squadra", communicationId: "c1", publishedAt: new Date().toISOString(), recipientCount: 26, title: "Convocazione allenamento" },
-      ]),
-      canSend: true,
-    });
+    serviceMocks.fetchSocietyCommunicationsPage.mockResolvedValue(
+      centerPage(
+        [centerRow({ audienceLabel: "Prima squadra", communicationId: "c1", recipientCount: 26, title: "Convocazione allenamento" })],
+        { canSend: true },
+      ),
+    );
     const withSend = await render(<SocietyCommunicationsCenterScreen />);
-    expect(texts(withSend)).toContain("+ Crea comunicazione");
+    /* Screen 01 (DAS-REV-39): «Crea comunicazione» è la CTA piena in fondo, senza «+». */
+    expect(texts(withSend)).toContain("Crea comunicazione");
     const [cta] = withSend.root.findAll((node) => node.props?.testID === "society-communications-create" && node.props.onPress);
     await act(async () => cta.props.onPress());
     expect(routerMocks.push).toHaveBeenCalledWith("/communication-compose?origin=dashboard&clubId=club-1");
@@ -407,7 +456,7 @@ describe("DAS-REV-37: Crea comunicazione e ritorno dall'invio (§5, §22)", () =
 
   it("07: dettaglio dopo l'invio — 0 di 26, nessuna lettura personale", async () => {
     routerMocks.params = { clubId: "club-1", origin: "dashboard", sent: "1" };
-    serviceMocks.fetchSocietyCommunication.mockResolvedValue(adminDetail({ audienceLabel: "Prima squadra + 2 persone", readCount: 0 }));
+    serviceMocks.fetchSocietyCommunicationDetail.mockResolvedValue(adminDetail({ audienceLabel: "Prima squadra + 2 persone", readCount: 0 }));
     const tree = await render(<SocietyCommunicationDetailScreen communicationId="c1" />);
 
     expect(texts(tree)).toEqual(expect.arrayContaining(["Prima squadra + 2 persone", "26 persone", "0 di 26", "Non consentita"]));
@@ -417,7 +466,7 @@ describe("DAS-REV-37: Crea comunicazione e ritorno dall'invio (§5, §22)", () =
   it("accesso admin perso dopo il commit: «inviata», mai «fallita», ritorno all'origine Messaggi (QA-010)", async () => {
     routerMocks.params = { clubId: "club-1", origin: "messages", sent: "1" };
     routerMocks.canGoBack.mockReturnValue(false);
-    serviceMocks.fetchSocietyCommunication.mockRejectedValue(new CommunicationsError("UNAVAILABLE"));
+    serviceMocks.fetchSocietyCommunicationDetail.mockRejectedValue(new CommunicationsError("UNAVAILABLE"));
     const tree = await render(<SocietyCommunicationDetailScreen communicationId="c1" />);
 
     expect(texts(tree)).toEqual(expect.arrayContaining([
@@ -457,12 +506,12 @@ describe("Dettaglio amministrativo (screen 04)", () => {
     expect(icons(tree).filter((name) => name === "chevron-forward")).toHaveLength(1);
     expect(all.some((text) => /%|Categoria|ultimo lettore/i.test(text))).toBe(false);
     expect(serviceMocks.markMyCommunicationRead).not.toHaveBeenCalled();
-    expect(serviceMocks.fetchSocietyCommunication).toHaveBeenCalledWith({ clubId: "club-1", communicationId: "c1" });
+    expect(serviceMocks.fetchSocietyCommunicationDetail).toHaveBeenCalledWith({ clubId: "club-1", communicationId: "c1" });
   });
 
   it("senza communications_reads_view la riga Letture non c'è (mai uno 0)", async () => {
     routerMocks.params = { clubId: "club-1" };
-    serviceMocks.fetchSocietyCommunication.mockResolvedValue(adminDetail({ readCount: null }));
+    serviceMocks.fetchSocietyCommunicationDetail.mockResolvedValue(adminDetail({ readCount: null }));
     const tree = await render(<SocietyCommunicationDetailScreen communicationId="c1" />);
 
     expect(texts(tree)).not.toContain("Letture");
@@ -472,7 +521,7 @@ describe("Dettaglio amministrativo (screen 04)", () => {
 
   it("fuori scope: stato sicuro, nessun ripiego sul dettaglio personale (QA-043, §10)", async () => {
     routerMocks.params = { clubId: "club-1" };
-    serviceMocks.fetchSocietyCommunication.mockRejectedValue(new CommunicationsError("UNAVAILABLE"));
+    serviceMocks.fetchSocietyCommunicationDetail.mockRejectedValue(new CommunicationsError("UNAVAILABLE"));
     const tree = await render(<SocietyCommunicationDetailScreen communicationId="c1" />);
 
     expect(texts(tree)).toContain("Comunicazione non disponibile");

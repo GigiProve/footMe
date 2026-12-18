@@ -12,7 +12,7 @@
 
 import { trackEvent, type AnalyticsProps } from "../../lib/analytics";
 import type { FeedContentType, FeedIdentityType } from "../feed/feed-types";
-import type { ComposerErrorKind, ComposerOrigin, ComposerSubmitErrorKind } from "./composer-types";
+import type { ComposerAnalyticsOrigin, ComposerErrorKind, ComposerSubmitErrorKind } from "./composer-types";
 
 export const COMPOSER_ANALYTICS_EVENT_NAMES = [
   "composer_open",
@@ -42,7 +42,7 @@ export const COMPOSER_ANALYTICS_EVENT_NAMES = [
 type MediaKind = "image" | "video";
 
 export type ComposerAnalyticsEvent =
-  | { name: "composer_open"; origin: ComposerOrigin; identityType: FeedIdentityType | null }
+  | { name: "composer_open"; origin: ComposerAnalyticsOrigin; identityType: FeedIdentityType | null }
   | { name: "identity_changed"; from: FeedIdentityType; to: FeedIdentityType }
   | { name: "image_added"; count: number }
   | { name: "video_added"; count: number }
@@ -69,7 +69,8 @@ export type ComposerAnalyticsEvent =
 
 /** Solo forma del Post, mai il suo contenuto. */
 export type PublishProps = {
-  origin: ComposerOrigin;
+  /** DAS-REV-39 §27: `COMMUNICATION` per il Post nato da una Communication (solo analytics). */
+  origin: ComposerAnalyticsOrigin;
   identityType: FeedIdentityType;
   hasText: boolean;
   mediaCount: number;

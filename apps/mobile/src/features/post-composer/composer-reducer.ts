@@ -33,6 +33,7 @@ import {
   type ComposerBaseline,
 } from "./composer-presentation";
 import type {
+  ComposerCommunicationEntry,
   ComposerDraftForEditor,
   ComposerDraftInfo,
   ComposerIdentity,
@@ -92,6 +93,13 @@ export type ComposerState = {
    * conta come contenuto: da sola non rende `isEmpty` falso né pubblicabile un Post.
    */
   reference: ComposerReference | null;
+  /**
+   * DAS-REV-39 §27: il composer è stato aperto da «Crea post da questa comunicazione».
+   * L'identità è la Società proprietaria e resta BLOCCATA per tutta la sessione: né
+   * `identityChanged` né il fallback di sessione la cambiano, e il prefill riservato non
+   * passa a un'altra identità. `null` in ogni altro ingresso.
+   */
+  communication: ComposerCommunicationEntry | null;
 };
 
 /** I campi che l'upload può aggiornare su un item. */
@@ -178,11 +186,17 @@ export function createComposerState(input: {
   draftOperationKey?: string;
   /** HOM-10 §16: apre il composer in modalità Repost sull'originale indicato. */
   reference?: ComposerReference | null;
+  /**
+   * DAS-REV-39 §27: ingresso da una Communication. Porta il testo già composto dal server
+   * (`prefilledBody`, già entro il limite) e blocca l'identità. L'apertura non pubblica nulla.
+   */
+  communication?: ComposerCommunicationEntry | null;
 }): ComposerState {
   return {
     baseline: null,
-    body: "",
+    body: input.communication?.prefilledBody ?? "",
     canEdit: true,
+    communication: input.communication ?? null,
     dismissedUrls: [],
     draft: newDraftInfo(input.draftOperationKey),
     identities: input.identities,
@@ -234,6 +248,7 @@ export function createDraftState(input: {
     baseline: null,
     body: draft.body,
     canEdit: draft.canEdit,
+    communication: null,
     dismissedUrls: stored ? [stored.normalized] : [],
     draft: {
       ...newDraftInfo(input.draftOperationKey),
@@ -290,6 +305,7 @@ export function createEditState(input: {
     }),
     body: edit.body,
     canEdit: edit.canEdit,
+    communication: null,
     dismissedUrls: stored ? [stored.normalized] : [],
     // Un Post pubblicato non ha bozza né programmazione: si salva solo con `update_post` (HOM-06.1).
     draft: newDraftInfo(undefined),
@@ -397,7 +413,14 @@ export function composerReducer(state: ComposerState, action: ComposerAction): C
     case "identityChanged": {
       const next = state.identities.find((identity) => identity.id === action.identityId);
 
-      if (!isCreate(state) || !next || state.draft.status === "scheduled" || state.draft.status === "publishing") {
+      // DAS-REV-39 §27: con l'ingresso da Communication l'identità proprietaria non si cambia.
+      if (
+        !isCreate(state) ||
+        !next ||
+        state.communication !== null ||
+        state.draft.status === "scheduled" ||
+        state.draft.status === "publishing"
+      ) {
         return state;
       }
 
@@ -596,7 +619,8 @@ export function composerReducer(state: ComposerState, action: ComposerAction): C
       return state.mode.kind === "create" ? { ...state, operationKey: action.operationKey } : state;
 
     case "restored": {
-      if (!isCreate(state)) {
+      // DAS-REV-39 §27: una copia locale del Post normale non si riversa sul Post nato da una Communication.
+      if (!isCreate(state) || state.communication !== null) {
         return state;
       }
 

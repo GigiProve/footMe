@@ -26,6 +26,7 @@
  */
 
 import { BLOCK_COPY } from "../blocking/blocking-presentation";
+import { COMMUNICATIONS_HREFS } from "../communications/communications-routes";
 import { CONTENT_UNAVAILABLE_TITLE } from "../feed/content-availability-presentation";
 import { ROLE_LINK_HREFS } from "../role-link/role-link-routes";
 import { contentDetailHref, type ContentOrigin } from "../feed/content-routes";
@@ -126,6 +127,15 @@ function resolveStructuredTarget(source: NotificationTargetSource): Notification
       const link = conversationLinkFromTarget(target);
 
       return link ? { kind: "conversation", link } : UNAVAILABLE;
+    }
+
+    case "communication": {
+      // DAS-REV-39 §23: l'alert di una programmata non inviata apre il dettaglio AMMINISTRATIVO.
+      // La notifica non concede permessi: il dettaglio rivalida accesso, scope e stato (SENT →
+      // dettaglio corrente; eliminata o revocata → fallback standard), e il tap non invia nulla.
+      const clubId = text(target.params, "club_id");
+
+      return clubId ? ROUTE(COMMUNICATIONS_HREFS.societyDetail(clubId, target.id)) : UNAVAILABLE;
     }
 
     default:

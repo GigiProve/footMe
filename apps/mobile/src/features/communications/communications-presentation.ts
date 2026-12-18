@@ -5,11 +5,16 @@
  * calcolano qui, nel fuso del dispositivo, e non vengono mai salvati.
  */
 import type {
+  CenterCursor,
+  CenterStatusFilter,
   CommunicationCursor,
   CommunicationFilter,
   CommunicationsPage,
+  SocietyCommunicationRow,
+  SocietyCommunicationsPage,
 } from "./communications-types";
-import { COMMUNICATIONS_COPY } from "./communications-copy";
+import { COMMUNICATIONS_COPY, LIFECYCLE_COPY } from "./communications-copy";
+import { formatPlannedLine, formatScheduledSpoken, formatScheduledWhen } from "./lifecycle/lifecycle-dates";
 
 const SHORT_MONTHS = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
 
@@ -256,6 +261,125 @@ export function inboxBodyState(input: {
   if (input.filter === "unread") return "unread_empty";
 
   return "empty";
+}
+
+// ── DAS-REV-39: Centro con bozze, programmate e inviate ─────────────────────
+
+/** «Aggiornata alle 15:42», «Aggiornata ieri alle 18:10», «Aggiornata il 12 ago» (screen 01). */
+export function formatUpdatedLabel(iso: string, now: Date = new Date()): string {
+  const day = dayLabelOf(iso, now);
+
+  if (!day) return "";
+  if (day.kind === "today") return `Aggiornata alle ${day.time}`;
+  if (day.kind === "yesterday") return `Aggiornata ieri alle ${day.time}`;
+
+  return `Aggiornata il ${day.label}`;
+}
+
+export type CenterRowLines = {
+  accessibilityLabel: string;
+  /** Audience e, solo se disponibile, destinatari. Null se la riga non ha nulla da dire. */
+  meta: string | null;
+  /** Stato e data rilevante (screen 01). */
+  status: string;
+  /** `true` per «Invio non effettuato»: segnalato con icona e testo, non solo col colore (§22, §31). */
+  failed: boolean;
+  title: string;
+};
+
+/**
+ * Le righe del Centro per stato (§10). «Bozza senza titolo» è un fallback
+ * sobrio; «N destinatari attuali» solo se il server lo porta; per le inviate
+ * il conteggio è quello storico. Una programmata fallita dice «Invio non
+ * effettuato» e non finge una pubblicazione.
+ */
+export function centerRowLines(row: SocietyCommunicationRow, now: Date = new Date()): CenterRowLines {
+  const title = row.title.trim() || LIFECYCLE_COPY.untitled;
+  const audience = row.audienceLabel?.trim() || null;
+  const count =
+    row.recipientCount === null
+      ? null
+      : row.status === "sent"
+        ? recipientsLabel(row.recipientCount)
+        : LIFECYCLE_COPY.currentRecipients(row.recipientCount);
+  const meta = [audience, count].filter((part): part is string => !!part).join(" · ") || null;
+
+  let status: string;
+  let spokenStatus: string;
+
+  if (row.status === "draft") {
+    const updated = formatUpdatedLabel(row.updatedAt, now);
+
+    status = [LIFECYCLE_COPY.statusDraft, updated].filter(Boolean).join(" · ");
+    spokenStatus = status;
+  } else if (row.status === "scheduled") {
+    const when = row.scheduledAt ? formatScheduledWhen(row.scheduledAt, row.scheduledTimezone, now) : "";
+    const spoken = row.scheduledAt ? formatScheduledSpoken(row.scheduledAt, row.scheduledTimezone, now) : "";
+
+    status = row.failed
+      ? [LIFECYCLE_COPY.sendFailed, when].filter(Boolean).join(" · ")
+      : [LIFECYCLE_COPY.statusScheduled, when].filter(Boolean).join(" · ");
+    spokenStatus = row.failed
+      ? [LIFECYCLE_COPY.sendFailed, row.scheduledAt ? formatPlannedLine(row.scheduledAt, row.scheduledTimezone, now) : ""]
+          .filter(Boolean)
+          .join(". ")
+      : [LIFECYCLE_COPY.statusScheduled, spoken].filter(Boolean).join(" ");
+  } else {
+    status = row.publishedAt ? formatSentLabel(row.publishedAt, now) : LIFECYCLE_COPY.statusSent;
+    spokenStatus = status;
+  }
+
+  return {
+    accessibilityLabel: [title, meta, spokenStatus].filter((part): part is string => !!part).join(". "),
+    failed: row.status === "scheduled" && row.failed,
+    meta,
+    status,
+    title,
+  };
+}
+
+export type CenterTab = { label: string; value: CenterStatusFilter };
+
+/**
+ * Tab del Centro (§10): Tutte | Bozze | Programmate | Inviate. Bozze e
+ * Programmate esistono solo per chi può tenerle (decisione 2): per gli altri
+ * il filtro non si mostra, non è una tab vuota.
+ */
+export function centerTabs(canDraft: boolean): CenterTab[] {
+  return [
+    { label: LIFECYCLE_COPY.tabAll, value: "all" },
+    ...(canDraft
+      ? ([
+          { label: LIFECYCLE_COPY.tabDrafts, value: "draft" },
+          { label: LIFECYCLE_COPY.tabScheduled, value: "scheduled" },
+        ] as CenterTab[])
+      : []),
+    { label: LIFECYCLE_COPY.tabSent, value: "sent" },
+  ];
+}
+
+/** Un filtro non più ammesso (capability persa) torna a Tutte: mai una lista vuota ingannevole. */
+export function effectiveCenterFilter(filter: CenterStatusFilter, canDraft: boolean | null): CenterStatusFilter {
+  return canDraft === false && (filter === "draft" || filter === "scheduled") ? "all" : filter;
+}
+
+/** Titolo e testo del vuoto per filtro (§10). */
+export function centerEmptyCopy(filter: CenterStatusFilter): { body: string | null; title: string } {
+  switch (filter) {
+    case "draft":
+      return { body: LIFECYCLE_COPY.emptyDraftsBody, title: LIFECYCLE_COPY.emptyDrafts };
+    case "scheduled":
+      return { body: LIFECYCLE_COPY.emptyScheduledBody, title: LIFECYCLE_COPY.emptyScheduled };
+    case "sent":
+      return { body: LIFECYCLE_COPY.emptySentBody, title: LIFECYCLE_COPY.emptySent };
+    default:
+      return { body: COMMUNICATIONS_COPY.centerEmptyBody, title: LIFECYCLE_COPY.emptyAll };
+  }
+}
+
+/** Cursore della pagina successiva del Centro: lo dà il server (§10), il client non lo ricava. */
+export function nextCenterCursorOf(page: SocietyCommunicationsPage): CenterCursor | undefined {
+  return page.hasMore && page.nextCursor ? page.nextCursor : undefined;
 }
 
 export type CenterBodyState = "loading" | "error" | "empty" | "search_empty" | "list";

@@ -15,6 +15,9 @@
  *   il tap si conserva come path opaco (`pendingAuthTarget`) e riparte dopo il login.
  *   In foreground la push della conversazione visibile non mostra banner; alla ricezione
  *   di una push chat si rileggono Inbox e badge Messaggi dal server.
+ * - DAS-REV-39 §24: la push di una Communication ricevuta porta `{communication_id, kind:
+ *   "communication"}`; il tap apre `/comunicazioni/<id>` (il dettaglio personale rivalida),
+ *   senza markOpened e senza riga del Centro. Stessa regola del path opaco senza sessione.
  * - Cambio o fine sessione: le cache notifiche dell'account precedente si scartano
  *   (§274-§275), anche quando non si passa da `logout()` (sessione scaduta).
  */
@@ -27,6 +30,7 @@ import { AppState, Platform } from "react-native";
 
 import { useToast } from "../../../ui";
 import { pendingAuthTarget } from "../../auth/pending-auth-target";
+import { COMMUNICATIONS_QK } from "../../communications/communications-keys";
 import { useSession } from "../../auth/use-session";
 import { MESSAGING_QK } from "../../messaging/messaging-keys";
 import { getVisibleConversationId } from "../../messaging/visible-conversation";
@@ -34,10 +38,13 @@ import { conversationPendingHref } from "../conversation-target-presentation";
 import { notificationKeys } from "../notification-keys";
 import { openConversation } from "../use-notification-navigation";
 import {
+  communicationPushHref,
   conversationPushLink,
+  extractCommunicationPush,
   extractConversationPush,
   extractNotificationId,
   foregroundPresentation,
+  isCommunicationPush,
   isConversationPush,
   notificationOpenHref,
 } from "./push-presentation";
@@ -128,6 +135,13 @@ export function usePushNotifications() {
         void queryClient.invalidateQueries({ queryKey: MESSAGING_QK.inbox(userId) });
         void queryClient.invalidateQueries({ queryKey: MESSAGING_QK.badge(userId) });
       }
+
+      // DAS-REV-39 §24, §29: una Communication nuova cambia tab Comunicazioni e unread; il client
+      // non li calcola, li rilegge (la push non è prova di lettura né crea una riga del Centro).
+      if (userId !== null && isCommunicationPush(notification.request.content.data)) {
+        void queryClient.invalidateQueries({ queryKey: COMMUNICATIONS_QK.mine(userId) });
+        void queryClient.invalidateQueries({ queryKey: MESSAGING_QK.badge(userId) });
+      }
     });
 
     return () => subscription.remove();
@@ -147,12 +161,15 @@ export function usePushNotifications() {
     // Il payload con `notification_id` resta il ramo HOM-14, invariato.
     const conversation = notificationId ? null : extractConversationPush(data);
     const link = conversation ? conversationPushLink(conversation) : null;
+    // DAS-REV-39 §24: la push di una Communication apre il dettaglio personale, senza riga del Centro.
+    const communication = notificationId || link ? null : extractCommunicationPush(data);
+    const communicationHref = communication ? communicationPushHref(communication) : null;
 
     // §293: senza sessione il target si conserva opaco e riparte dopo login/onboarding.
-    if (link && !isLoading && session === null) {
+    if ((link || communicationHref) && !isLoading && session === null) {
       handledResponseRef.current = lastResponse;
       Notifications.clearLastNotificationResponse();
-      void pendingAuthTarget.store(conversationPendingHref(link));
+      void pendingAuthTarget.store(link ? conversationPendingHref(link) : (communicationHref as string));
       return;
     }
 
@@ -160,7 +177,7 @@ export function usePushNotifications() {
       return;
     }
 
-    if (!notificationId && !link) {
+    if (!notificationId && !link && !communicationHref) {
       handledResponseRef.current = lastResponse;
       return;
     }
@@ -171,7 +188,10 @@ export function usePushNotifications() {
       coldStartPendingRef.current = false;
       Notifications.clearLastNotificationResponse();
 
-      if (link) {
+      if (communicationHref) {
+        // Il dettaglio personale rivalida l'accesso da sé: nessun markOpened, nessuna lettura qui.
+        router.push(communicationHref as never);
+      } else if (link) {
         // Nessun markOpened: la push chat non ha una riga del Centro. Prima il server, poi la route.
         void openConversation(router, link, "push", (message) =>
           showToast({ id: "notification-unavailable", message }),

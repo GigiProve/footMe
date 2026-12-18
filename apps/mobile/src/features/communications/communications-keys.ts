@@ -9,7 +9,7 @@
  * `MESSAGING_QK.communications(profileId)`: la riconciliazione di Messaggi
  * (foreground, realtime) lo invalida già.
  */
-import type { AudienceIntent, CommunicationFilter, ReadStatusFilter } from "./communications-types";
+import type { AudienceIntent, CenterStatusFilter, CommunicationFilter, ReadStatusFilter } from "./communications-types";
 
 export const COMMUNICATIONS_QK = {
   mine: (profileId: string) => ["communications", profileId] as const,
@@ -19,8 +19,22 @@ export const COMMUNICATIONS_QK = {
   myDetail: (profileId: string, communicationId: string) =>
     ["communications", profileId, "detail", communicationId] as const,
   society: (actorId: string, clubId: string) => ["society-communications", actorId, clubId] as const,
-  societyList: (actorId: string, clubId: string, query: string) =>
-    ["society-communications", actorId, clubId, "list", query] as const,
+  /**
+   * DAS-REV-39 §10, §29: filtro di stato E ricerca nella chiave. Una risposta
+   * lenta di un'altra vista (altro filtro, altra query) finisce sotto un'altra
+   * chiave e non sostituisce quella corrente (QA-004).
+   */
+  societyList: (actorId: string, clubId: string, status: CenterStatusFilter, query: string) =>
+    ["society-communications", actorId, clubId, "list", status, query] as const,
+  societyListAll: (actorId: string, clubId: string) => ["society-communications", actorId, clubId, "list"] as const,
+  /**
+   * DAS-REV-39 §11: la bozza/programmata ripresa nel composer, per account e Società.
+   * Fuori dal prefisso `society-communications`: le invalidazioni dei comandi
+   * (invio, programma, elimina) non devono rileggere l'editor ancora montato,
+   * che dopo l'invio risponderebbe «già inviata» e rifarebbe la navigazione.
+   */
+  societyEditor: (actorId: string, clubId: string, communicationId: string) =>
+    ["society-communication-editor", actorId, clubId, communicationId] as const,
   societyDetail: (actorId: string, clubId: string, communicationId: string) =>
     ["society-communications", actorId, clubId, "detail", communicationId] as const,
   /**

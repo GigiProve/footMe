@@ -24,8 +24,18 @@
  * Se dopo il commit l'accesso amministrativo manca, la pagina dice che
  * l'invio è avvenuto — mai un invio fallito — e non apre la copia personale,
  * che segnerebbe una lettura involontaria.
+ *
+ * DAS-REV-39 §24–§26: il risultato è un'unione per `status`.
+ *  • `draft`     → si apre il composer sulla bozza (`router.replace`), non c'è altro da mostrare;
+ *  • `scheduled` → `ScheduledCommunicationDetail` (lifecycle, screen 06–11): Invia ora, Modifica,
+ *                  Riprogramma, Torna a bozza, Elimina vivono lì;
+ *  • `sent`      → questa vista (screen 12). Nessuna azione di modifica o eliminazione: SENT è
+ *                  immutabile. Menu ••• con «Duplica comunicazione» solo se `canDuplicate`;
+ *                  «Condividi» (CTA in fondo) solo se esiste almeno un'azione autorizzata
+ *                  (`canCreatePost` o `canShare`), e apre il pannello amministrativo (screen
+ *                  14, 15). Il server rivalida ogni azione: i flag decidono solo cosa disegnare.
  */
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -33,7 +43,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { colors, radius, sizes, spacing } from "../../../theme/tokens";
-import { AppText, Button, Skeleton } from "../../../ui";
+import { ActionSheet, AppText, Button, Skeleton } from "../../../ui";
 import { useSession } from "../../auth/use-session";
 import { useRefetchOnActive } from "../../blocking/use-refetch-on-active";
 import { trackSocietyCommunicationDetailOpened } from "../communications-analytics";
@@ -41,9 +51,15 @@ import { COMMUNICATIONS_COPY, READ_SHARE_COPY } from "../communications-copy";
 import { COMMUNICATIONS_QK } from "../communications-keys";
 import { formatSentLabel, peopleLabel, readsSummary, sharingLabel } from "../communications-presentation";
 import { COMMUNICATIONS_HREFS } from "../communications-routes";
-import { fetchSocietyCommunication, isAccessDeniedError } from "../communications-service";
+import { fetchSocietyCommunicationDetail, isAccessDeniedError } from "../communications-service";
+import type { SentSocietyCommunicationDetail } from "../communications-types";
 import { CommunicationAttachments, CommunicationBody } from "../components/CommunicationContent";
 import { CommunicationPublisher } from "../components/CommunicationPublisher";
+import { ScheduledCommunicationDetail } from "../lifecycle/ScheduledCommunicationDetail";
+import { useDuplicateCommunication } from "../lifecycle/use-duplicate-communication";
+import { ADMIN_SHARE_COPY } from "../share/communication-share-admin-copy";
+import { hasAdminShareAction } from "../share/communication-share-presentation";
+import { useCommunicationShare } from "../share/use-communication-share";
 
 type Props = {
   communicationId: string;
@@ -124,7 +140,7 @@ export function SocietyCommunicationDetailScreen({ communicationId }: Props) {
 
   const detail = useQuery({
     enabled: !!actorId && !!clubId && !!communicationId,
-    queryFn: () => fetchSocietyCommunication({ clubId, communicationId }),
+    queryFn: () => fetchSocietyCommunicationDetail({ clubId, communicationId }),
     queryKey: COMMUNICATIONS_QK.societyDetail(actorId, clubId, communicationId),
     retry: (count, error) => !isAccessDeniedError(error) && count < 1,
   });
@@ -161,14 +177,6 @@ export function SocietyCommunicationDetailScreen({ communicationId }: Props) {
     }
   }, [actorId, clubId, communicationId, denied, queryClient]);
 
-  const tracked = useRef(false);
-  useEffect(() => {
-    if (data && !tracked.current) {
-      tracked.current = true;
-      trackSocietyCommunicationDetailOpened(data.readCount !== null);
-    }
-  }, [data]);
-
   const goBack = () => {
     if (router.canGoBack()) {
       router.back();
@@ -177,48 +185,36 @@ export function SocietyCommunicationDetailScreen({ communicationId }: Props) {
     router.replace((fromMessages ? COMMUNICATIONS_HREFS.messages() : COMMUNICATIONS_HREFS.center()) as never);
   };
 
-  const summaries = data
-    ? [
-        {
-          icon: "people-outline" as const,
-          label: COMMUNICATIONS_COPY.recipientsLabel,
-          testID: "society-communication-recipients",
-          values: [data.audienceLabel.trim(), peopleLabel(data.recipientCount)].filter(Boolean),
-        },
-        ...(data.readCount !== null
-          ? [
-              {
-                icon: "eye-outline" as const,
-                label: COMMUNICATIONS_COPY.readsLabel,
-                onPress: () => router.push(COMMUNICATIONS_HREFS.readStatus(clubId, communicationId) as never),
-                testID: "society-communication-reads",
-                values: [readsSummary(data.readCount, data.recipientCount)],
-              },
-            ]
-          : []),
-        {
-          icon: "share-social-outline" as const,
-          label: COMMUNICATIONS_COPY.sharingLabel,
-          testID: "society-communication-sharing",
-          values: [sharingLabel(data.shareable)],
-        },
-      ]
-    : [];
+  /* §19–§24: una bozza non ha dettaglio, ha il composer. `replace` perché il back non deve
+     ritornare su una pagina che subito rimanda al composer. */
+  const draftId = data?.status === "draft" ? data.communicationId : null;
+  useEffect(() => {
+    if (draftId) {
+      router.replace(
+        COMMUNICATIONS_HREFS.editDraft(clubId, draftId, fromMessages ? "messages" : "dashboard") as never,
+      );
+    }
+  }, [clubId, draftId, fromMessages, router]);
+
+  /* §24: una programmata ha il suo dettaglio, con header e azioni proprie (screen 06–11). */
+  if (data?.status === "scheduled" && !denied) {
+    return <ScheduledCommunicationDetail clubId={clubId} detail={data} onBack={goBack} />;
+  }
+
+  if (data?.status === "sent" && !denied) {
+    return (
+      <SentCommunicationDetail
+        clubId={clubId}
+        communicationId={communicationId}
+        data={data}
+        goBack={goBack}
+      />
+    );
+  }
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
-      <View style={styles.bar}>
-        <Pressable
-          accessibilityLabel={COMMUNICATIONS_COPY.back}
-          accessibilityRole="button"
-          hitSlop={8}
-          onPress={goBack}
-          style={styles.back}
-          testID="society-communication-back"
-        >
-          <Ionicons color={colors.textNeutral} name="arrow-back" size={22} />
-        </Pressable>
-      </View>
+      <BackBar onBack={goBack} />
 
       {denied ? (
         <View style={styles.state} testID="society-communication-unavailable">
@@ -247,7 +243,8 @@ export function SocietyCommunicationDetailScreen({ communicationId }: Props) {
             variant="primary"
           />
         </View>
-      ) : !data ? (
+      ) : (
+        /* Caricamento, e anche l'attimo prima che una bozza passi al composer. */
         <View accessibilityLabel="Caricamento comunicazione" style={styles.content} testID="society-communication-loading">
           <Skeleton.Row style={styles.skeletonShort} />
           <Skeleton.Row style={styles.skeletonTitle} />
@@ -255,37 +252,180 @@ export function SocietyCommunicationDetailScreen({ communicationId }: Props) {
           <Skeleton.Row />
           <Skeleton.Row />
         </View>
-      ) : (
-        <ScrollView
-          contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing[32] }]}
-          testID="society-communication-detail"
-        >
-          <CommunicationPublisher society={data.society} />
-          <View style={styles.titleBlock}>
-            <AppText accessibilityRole="header" color="neutral" variant="headingLg">
-              {data.title}
-            </AppText>
-            <AppText color="neutralMuted" variant="meta">
-              {formatSentLabel(data.publishedAt)}
-            </AppText>
-          </View>
-
-          <View style={styles.summaryCard}>
-            {summaries.map((summary, index) => (
-              <SummaryRow key={summary.testID} showDivider={index > 0} {...summary} />
-            ))}
-          </View>
-
-          <View style={styles.section}>
-            <AppText accessibilityRole="header" color="neutral" variant="headingSm">
-              {COMMUNICATIONS_COPY.contentTitle}
-            </AppText>
-            <CommunicationBody body={data.body} />
-          </View>
-
-          <CommunicationAttachments attachments={data.attachments} />
-        </ScrollView>
       )}
+    </View>
+  );
+}
+
+function BackBar({ onBack, trailing }: { onBack: () => void; trailing?: ReactNode }) {
+  return (
+    <View style={styles.bar}>
+      <Pressable
+        accessibilityLabel={COMMUNICATIONS_COPY.back}
+        accessibilityRole="button"
+        hitSlop={8}
+        onPress={onBack}
+        style={styles.back}
+        testID="society-communication-back"
+      >
+        <Ionicons color={colors.textNeutral} name="arrow-back" size={22} />
+      </Pressable>
+      {trailing}
+    </View>
+  );
+}
+
+/**
+ * Vista SENT (screen 12). Possiede menu ••• e flusso Condividi, quindi gli hook delle due
+ * azioni: esistono solo qui, dove l'oggetto è già inviato e immutabile (§24).
+ */
+function SentCommunicationDetail({
+  clubId,
+  communicationId,
+  data,
+  goBack,
+}: {
+  clubId: string;
+  communicationId: string;
+  data: SentSocietyCommunicationDetail;
+  goBack: () => void;
+}) {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const share = useCommunicationShare();
+  const { duplicate, pending: duplicating } = useDuplicateCommunication(clubId);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const tracked = useRef(false);
+  useEffect(() => {
+    if (!tracked.current) {
+      tracked.current = true;
+      trackSocietyCommunicationDetailOpened(data.readCount !== null);
+    }
+  }, [data.readCount]);
+
+  const adminAccess = { canCreatePost: data.canCreatePost, canShare: data.canShare, clubId };
+  // §26: «Condividi» solo se esiste almeno un'azione autorizzata; mai uno sheet vuoto.
+  const showShare = hasAdminShareAction(adminAccess);
+  const showMenu = data.canDuplicate;
+
+  const summaries = [
+    {
+      icon: "people-outline" as const,
+      label: COMMUNICATIONS_COPY.recipientsLabel,
+      testID: "society-communication-recipients",
+      values: [data.audienceLabel.trim(), peopleLabel(data.recipientCount)].filter(Boolean),
+    },
+    ...(data.readCount !== null
+      ? [
+          {
+            icon: "eye-outline" as const,
+            label: COMMUNICATIONS_COPY.readsLabel,
+            onPress: () => router.push(COMMUNICATIONS_HREFS.readStatus(clubId, communicationId) as never),
+            testID: "society-communication-reads",
+            values: [readsSummary(data.readCount, data.recipientCount)],
+          },
+        ]
+      : []),
+    {
+      icon: "share-social-outline" as const,
+      label: COMMUNICATIONS_COPY.sharingLabel,
+      testID: "society-communication-sharing",
+      values: [sharingLabel(data.shareable)],
+    },
+  ];
+
+  return (
+    <View style={[styles.root, { paddingTop: insets.top }]}>
+      <BackBar
+        onBack={goBack}
+        trailing={
+          showMenu ? (
+            <Pressable
+              accessibilityLabel={ADMIN_SHARE_COPY.moreActions}
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={() => setMenuOpen(true)}
+              style={styles.back}
+              testID="society-communication-menu"
+            >
+              <Ionicons color={colors.textNeutral} name="ellipsis-horizontal" size={22} />
+            </Pressable>
+          ) : null
+        }
+      />
+
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: showShare ? spacing[20] : insets.bottom + spacing[32] },
+        ]}
+        style={styles.scroll}
+        testID="society-communication-detail"
+      >
+        <CommunicationPublisher society={data.society} />
+        <View style={styles.titleBlock}>
+          <AppText accessibilityRole="header" color="neutral" variant="headingLg">
+            {data.title}
+          </AppText>
+          <AppText color="neutralMuted" variant="meta">
+            {formatSentLabel(data.publishedAt)}
+          </AppText>
+        </View>
+
+        <View style={styles.summaryCard}>
+          {summaries.map((summary, index) => (
+            <SummaryRow key={summary.testID} showDivider={index > 0} {...summary} />
+          ))}
+        </View>
+
+        <View style={styles.section}>
+          <AppText accessibilityRole="header" color="neutral" variant="headingSm">
+            {COMMUNICATIONS_COPY.contentTitle}
+          </AppText>
+          <CommunicationBody body={data.body} />
+        </View>
+
+        <CommunicationAttachments attachments={data.attachments} />
+      </ScrollView>
+
+      {showShare ? (
+        <View style={[styles.footer, { paddingBottom: insets.bottom + spacing[12] }]}>
+          <Button
+            accessibilityLabel={READ_SHARE_COPY.share}
+            fullWidth
+            label={READ_SHARE_COPY.share}
+            onPress={() =>
+              share.open({
+                admin: adminAccess,
+                communicationId: data.communicationId,
+                society: data.society,
+                title: data.title,
+              })
+            }
+            size="lg"
+            testID="society-communication-share-button"
+          />
+        </View>
+      ) : null}
+
+      {showMenu ? (
+        <ActionSheet
+          accessibilityLabel={ADMIN_SHARE_COPY.moreActions}
+          actions={[
+            {
+              disabled: duplicating,
+              icon: "copy-outline",
+              id: "duplicate",
+              label: ADMIN_SHARE_COPY.duplicate,
+              onPress: () => duplicate(data.communicationId),
+            },
+          ]}
+          onClose={() => setMenuOpen(false)}
+          visible={menuOpen}
+        />
+      ) : null}
+      {share.element}
     </View>
   );
 }
@@ -298,6 +438,9 @@ const styles = StyleSheet.create({
     width: sizes.touchTarget,
   },
   bar: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
     paddingHorizontal: spacing[8],
   },
   centered: {
@@ -308,8 +451,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing[20],
     paddingTop: spacing[8],
   },
+  footer: {
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing[20],
+    paddingTop: spacing[12],
+  },
   root: {
     backgroundColor: colors.surface,
+    flex: 1,
+  },
+  scroll: {
     flex: 1,
   },
   section: {

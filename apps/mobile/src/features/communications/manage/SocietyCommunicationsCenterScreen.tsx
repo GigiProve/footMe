@@ -1,15 +1,24 @@
 /**
- * Centro Comunicazioni della Società (DAS-REV-36 §19; screen 03).
+ * Centro Comunicazioni della Società (DAS-REV-36 §19, DAS-REV-39 §10; screen 01).
  *
- * Proiezione amministrativa: titolo, audience storica, destinatari, data di
- * invio e chevron verso il dettaglio amministrativo. Nessun unread, ultimo
- * lettore o activity: la Dashboard non è una Inbox (§19, QA-050). Stessa
- * forma del Centro Gruppi (testata, ricerca, stati Dashboard).
+ * Una sola lista amministrativa con `TabBar` Tutte | Bozze | Programmate |
+ * Inviate (mai bottoni), ricerca combinabile con il filtro, «Crea
+ * comunicazione» in fondo. Le righe parlano per stato (§10): la bozza dice
+ * «Bozza · Aggiornata alle 15:42» e, senza titolo, «Bozza senza titolo»; la
+ * programmata «Programmata · Domani, 09:00» con «N destinatari attuali» solo
+ * se il server lo porta, e «Invio non effettuato» se il worker non ha
+ * pubblicato; l'inviata il conteggio storico e «Inviata oggi alle 15:00».
+ * Nessun unread, ultimo lettore o activity: la Dashboard non è una Inbox
+ * (§19, QA-007).
  *
- * «Crea comunicazione» (DAS-REV-37 §5) apre il composer condiviso con la
- * Società contestuale, nella stessa posizione della CTA del Centro Gruppi.
- * Compare solo se il server dice che l'actor può inviare (`can_send`): senza
- * capability è assente, mai disabilitata.
+ * Bozze e Programmate esistono solo per chi ha `can_draft` (decisione 2): per
+ * gli altri le due tab non compaiono. Filtro e ricerca sono nella chiave della
+ * query: la risposta lenta di un'altra vista non sostituisce quella corrente,
+ * e la paginazione usa il cursore `(data rilevante, id)` del server (QA-004).
+ *
+ * Tap: la bozza riapre il composer, la programmata e l'inviata il dettaglio
+ * amministrativo (§10). Tornare indietro riporta qui con filtro, ricerca e
+ * scroll intatti: la schermata resta montata sotto (QA-008).
  *
  * Vive nello Stack della tab Dashboard: bottom navigation con Dashboard
  * selezionata (§12).
@@ -22,7 +31,7 @@ import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/r
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { colors, spacing } from "../../../theme/tokens";
-import { AppText, Button, SearchField } from "../../../ui";
+import { AppText, Button, SearchField, TabBar } from "../../../ui";
 import { useSession } from "../../auth/use-session";
 import { STALE_MS } from "../../dashboard/cache/freshness-policy";
 import {
@@ -36,43 +45,62 @@ import { useDashboardIdentity } from "../../dashboard/identity/use-dashboard-ide
 import { PositionsCenterHeader } from "../../dashboard/positions/components/PositionsCenterHeader";
 import { useDashboardConnection } from "../../dashboard/state/use-dashboard-connection";
 import { trackSocietyCommunicationsCenterOpened } from "../communications-analytics";
-import { COMMUNICATIONS_COPY, COMPOSE_COPY } from "../communications-copy";
+import { COMMUNICATIONS_COPY, COMPOSE_COPY, LIFECYCLE_COPY } from "../communications-copy";
 import { COMMUNICATIONS_QK } from "../communications-keys";
 import {
   centerBodyState,
-  formatSentLabel,
-  nextCursorOf,
-  societyRowMeta,
+  centerEmptyCopy,
+  centerRowLines,
+  centerTabs,
+  effectiveCenterFilter,
+  nextCenterCursorOf,
   uniqueCommunications,
 } from "../communications-presentation";
 import { COMMUNICATIONS_HREFS } from "../communications-routes";
 import { fetchSocietyCommunicationsPage, isAccessDeniedError } from "../communications-service";
-import type { CommunicationCursor, SocietyCommunicationRow, SocietyCommunicationsPage } from "../communications-types";
+import type {
+  CenterCursor,
+  CenterStatusFilter,
+  SocietyCommunicationRow,
+  SocietyCommunicationsPage,
+} from "../communications-types";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
+const STATUS_ICON = {
+  draft: "document-text-outline",
+  scheduled: "calendar-outline",
+  sent: "paper-plane-outline",
+} as const;
+
 function CenterRow({ onPress, row, showDivider }: { onPress: () => void; row: SocietyCommunicationRow; showDivider: boolean }) {
-  const meta = societyRowMeta(row.audienceLabel, row.recipientCount);
-  const sent = formatSentLabel(row.publishedAt);
+  const lines = centerRowLines(row);
 
   return (
     <Pressable
-      accessibilityLabel={`${row.title}. ${meta}. ${sent}`}
+      accessibilityLabel={lines.accessibilityLabel}
       accessibilityRole="button"
       onPress={onPress}
       style={({ pressed }) => [styles.row, showDivider ? styles.rowDivider : null, pressed ? styles.pressed : null]}
       testID={`society-communication-row-${row.communicationId}`}
     >
+      <Ionicons color={colors.accent} name={STATUS_ICON[row.status]} size={22} />
       <View style={styles.rowText}>
-        <AppText color="neutral" variant="titleSm">
-          {row.title}
+        <AppText color="neutral" numberOfLines={2} variant="titleSm">
+          {lines.title}
         </AppText>
-        <AppText color="neutralMuted" variant="meta">
-          {meta}
-        </AppText>
-        <AppText color="neutralMuted" variant="meta">
-          {sent}
-        </AppText>
+        {lines.meta ? (
+          <AppText color="neutralMuted" variant="meta">
+            {lines.meta}
+          </AppText>
+        ) : null}
+        <View style={styles.statusLine}>
+          {/* Il fallimento si riconosce da icona e testo, non solo dal colore (§22, §31). */}
+          {lines.failed ? <Ionicons color={colors.danger} name="alert-circle" size={14} /> : null}
+          <AppText color={lines.failed ? "danger" : "neutralMuted"} style={styles.statusText} variant="meta">
+            {lines.status}
+          </AppText>
+        </View>
       </View>
       <Ionicons color={colors.textNeutralMuted} name="chevron-forward" size={18} />
     </Pressable>
@@ -89,35 +117,47 @@ export function SocietyCommunicationsCenterScreen() {
   const clubId = current?.kind === "society" ? current.id : null;
   const { connection, reportFailure, reportSuccess } = useDashboardConnection();
 
+  const [filter, setFilter] = useState<CenterStatusFilter>("all");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
+  /** Ultimo `can_draft` noto: tiene stabili le tab mentre la nuova vista si carica. */
+  const [canDraftKnown, setCanDraftKnown] = useState<boolean | null>(null);
 
-  /* §22: debounce; la query è nella chiave, una risposta vecchia non vince. */
+  /* §10, §22: debounce; la query è nella chiave, una risposta vecchia non vince. */
   useEffect(() => {
     const timer = setTimeout(() => setQuery(search.trim()), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [search]);
 
+  const status = effectiveCenterFilter(filter, canDraftKnown);
+
   const list = useInfiniteQuery<
     SocietyCommunicationsPage,
     Error,
-    InfiniteData<SocietyCommunicationsPage, CommunicationCursor | null>,
+    InfiniteData<SocietyCommunicationsPage, CenterCursor | null>,
     readonly unknown[],
-    CommunicationCursor | null
+    CenterCursor | null
   >({
     enabled: !!clubId && !!actorId,
-    getNextPageParam: (last) => nextCursorOf(last),
+    getNextPageParam: (last) => nextCenterCursorOf(last),
     initialPageParam: null,
     queryFn: ({ pageParam }) =>
-      fetchSocietyCommunicationsPage({ clubId: clubId as string, cursor: pageParam, query }),
-    queryKey: COMMUNICATIONS_QK.societyList(actorId, clubId ?? "", query),
+      fetchSocietyCommunicationsPage({ clubId: clubId as string, cursor: pageParam, query, status }),
+    queryKey: COMMUNICATIONS_QK.societyList(actorId, clubId ?? "", status, query),
     retry: (count, error) => !isAccessDeniedError(error) && count < 1,
     staleTime: STALE_MS.operational,
   });
 
+  const firstPage = list.data?.pages[0];
+
+  /* Aggiustato durante il render, non in un effetto. */
+  if (firstPage && firstPage.canDraft !== canDraftKnown) {
+    setCanDraftKnown(firstPage.canDraft);
+  }
+
   const rows = uniqueCommunications(list.data?.pages.flatMap((page) => page.items) ?? []);
   const revoked = isAccessDeniedError(list.error);
-  const canSend = list.data?.pages[0]?.canSend === true;
+  const canSend = firstPage?.canSend === true;
   const startCreate = () => {
     if (clubId) router.push(COMMUNICATIONS_HREFS.compose("dashboard", clubId) as never);
   };
@@ -223,7 +263,7 @@ export function SocietyCommunicationsCenterScreen() {
 
   const body = centerBodyState({ hasData: !!list.data, isError: list.isError, query, rowCount: rows.length });
 
-  if (body === "error" && !query) {
+  if (body === "error" && !query && status === "all") {
     return shell(
       connection === "offline" ? (
         <DashboardGlobalOffline body={COMMUNICATIONS_COPY.centerOfflineBody} onRetry={() => void list.refetch()} />
@@ -231,65 +271,62 @@ export function SocietyCommunicationsCenterScreen() {
         <DashboardGlobalError
           body={COMMUNICATIONS_COPY.loadError}
           onRetry={() => void list.refetch()}
-          title={COMMUNICATIONS_COPY.loadError}
+          title={COMMUNICATIONS_COPY.centerLoadErrorTitle}
         />
       ),
     );
   }
 
   /* DAS-REV-37 §5: il vuoto vero porta la CTA nel corpo, solo a chi può inviare. */
-  if (body === "empty") {
+  if (body === "empty" && status === "all") {
     return shell(
       <DashboardGlobalEmpty
         copy={{
           actionLabel: COMPOSE_COPY.createCommunication,
           body: COMMUNICATIONS_COPY.centerEmptyBody,
           icon: "megaphone-outline",
-          title: COMMUNICATIONS_COPY.centerEmptyTitle,
+          title: LIFECYCLE_COPY.emptyAll,
         }}
         onAction={canSend ? startCreate : null}
       />,
     );
   }
 
+  const empty = centerEmptyCopy(status);
+  /* Senza `can_draft` la lista è fatta solo di inviate: una barra Tutte | Inviate non direbbe nulla. */
+  const tabs = canDraftKnown === true ? centerTabs(true) : [];
+
   const listHeader = (
     <View>
       {connection === "offline" ? <DashboardOfflineNotice /> : null}
-      {canSend ? (
-        <Button
-          fullWidth
-          label={`+ ${COMPOSE_COPY.createCommunication}`}
-          onPress={startCreate}
-          size="md"
-          style={styles.headerCta}
-          testID="society-communications-create"
-          variant="primary"
-        />
-      ) : null}
-      <SearchField
-        onChangeText={setSearch}
-        onClear={() => setSearch("")}
-        placeholder={COMMUNICATIONS_COPY.centerSearchPlaceholder}
-        style={styles.search}
-        testID="society-communications-search"
-        value={search}
-      />
       {body === "loading" ? <DashboardSkeleton /> : null}
       {body === "error" ? (
         <DashboardGlobalError
           body={COMMUNICATIONS_COPY.loadError}
           onRetry={() => void list.refetch()}
-          title={COMMUNICATIONS_COPY.loadError}
+          title={COMMUNICATIONS_COPY.centerLoadErrorTitle}
         />
       ) : null}
       {body === "search_empty" ? (
-        <View style={styles.searchEmpty} testID="society-communications-search-empty">
+        <View accessibilityLiveRegion="polite" style={styles.emptyBlock} testID="society-communications-search-empty">
           <AppText color="neutral" variant="titleSm">
-            {COMMUNICATIONS_COPY.centerSearchEmptyTitle}
+            {LIFECYCLE_COPY.noResultsTitle}
           </AppText>
           <AppText color="neutralMuted" variant="bodySm">
-            {COMMUNICATIONS_COPY.centerSearchEmptyBody}
+            {LIFECYCLE_COPY.noResultsBody}
           </AppText>
+        </View>
+      ) : null}
+      {body === "empty" ? (
+        <View accessibilityLiveRegion="polite" style={styles.emptyBlock} testID="society-communications-filter-empty">
+          <AppText color="neutral" variant="titleSm">
+            {empty.title}
+          </AppText>
+          {empty.body ? (
+            <AppText color="neutralMuted" variant="bodySm">
+              {empty.body}
+            </AppText>
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -298,8 +335,23 @@ export function SocietyCommunicationsCenterScreen() {
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       {header}
+
+      <View style={styles.controls}>
+        <SearchField
+          onChangeText={setSearch}
+          onClear={() => setSearch("")}
+          placeholder={COMMUNICATIONS_COPY.centerSearchPlaceholder}
+          style={styles.search}
+          testID="society-communications-search"
+          value={search}
+        />
+      </View>
+      {tabs.length > 0 ? (
+        <TabBar active={status} items={tabs} onChange={setFilter} style={styles.tabs} testID="society-communications-tabs" />
+      ) : null}
+
       <FlatList
-        contentContainerStyle={[styles.content, { paddingBottom: spacing[32] + insets.bottom }]}
+        contentContainerStyle={[styles.content, { paddingBottom: spacing[32] }]}
         data={body === "list" ? rows : []}
         keyboardShouldPersistTaps="handled"
         keyExtractor={(row) => row.communicationId}
@@ -319,13 +371,32 @@ export function SocietyCommunicationsCenterScreen() {
         }
         renderItem={({ index, item }) => (
           <CenterRow
-            onPress={() => router.push(COMMUNICATIONS_HREFS.societyDetail(clubId, item.communicationId) as never)}
+            onPress={() =>
+              router.push(
+                (item.status === "draft"
+                  ? COMMUNICATIONS_HREFS.editDraft(clubId, item.communicationId)
+                  : COMMUNICATIONS_HREFS.societyDetail(clubId, item.communicationId)) as never,
+              )
+            }
             row={item}
             showDivider={index > 0}
           />
         )}
         testID="society-communications-list"
       />
+
+      {canSend ? (
+        <View style={[styles.footer, { paddingBottom: insets.bottom + spacing[12] }]}>
+          <Button
+            fullWidth
+            label={COMPOSE_COPY.createCommunication}
+            onPress={startCreate}
+            size="md"
+            testID="society-communications-create"
+            variant="primary"
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -333,6 +404,20 @@ export function SocietyCommunicationsCenterScreen() {
 const styles = StyleSheet.create({
   content: {
     paddingHorizontal: spacing[20],
+  },
+  controls: {
+    paddingHorizontal: spacing[20],
+  },
+  emptyBlock: {
+    gap: spacing[4],
+    paddingVertical: spacing[24],
+  },
+  footer: {
+    backgroundColor: colors.surface,
+    borderTopColor: colors.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: spacing[20],
+    paddingTop: spacing[12],
   },
   navWrap: {
     paddingHorizontal: spacing[20],
@@ -360,19 +445,22 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: spacing[4],
   },
-  headerCta: {
-    marginBottom: spacing[4],
-    marginTop: spacing[8],
-  },
   search: {
     marginBottom: spacing[8],
     marginTop: spacing[12],
   },
-  searchEmpty: {
+  statusLine: {
+    alignItems: "center",
+    flexDirection: "row",
     gap: spacing[4],
-    paddingVertical: spacing[24],
+  },
+  statusText: {
+    flexShrink: 1,
   },
   supporting: {
     marginTop: spacing[4],
+  },
+  tabs: {
+    marginBottom: spacing[4],
   },
 });

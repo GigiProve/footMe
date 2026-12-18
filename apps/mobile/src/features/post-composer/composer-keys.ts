@@ -14,6 +14,9 @@ export const composerKeys = {
   context: (userId: string) => ["post-composer", "context", userId] as const,
   edit: (userId: string, contentType: FeedContentType, contentId: string) =>
     ["post-composer", "edit", userId, contentType, contentId] as const,
+  /** DAS-REV-39 §27: il prefill è per utente, Società e Communication; mai riusato tra aperture (gcTime 0). */
+  communicationPrefill: (userId: string, clubId: string, communicationId: string) =>
+    ["post-composer", "communication-prefill", userId, clubId, communicationId] as const,
   linkPreview: (normalizedUrl: string) => ["post-composer", "link-preview", normalizedUrl] as const,
   tagSearch: (userId: string, query: string) =>
     ["post-composer", "tag-search", userId, query.trim().toLowerCase()] as const,

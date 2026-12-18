@@ -15,19 +15,29 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 
 import { colors, radius, sizes, spacing } from "../../../../theme/tokens";
 import { AppText, Avatar, VerifiedCheck } from "../../../../ui";
-import { COMPOSE_COPY } from "../../communications-copy";
+import { COMPOSE_COPY, LIFECYCLE_COPY } from "../../communications-copy";
 import type { CommunicationSociety } from "../../communications-types";
 
 export type ComposeStep = 1 | 2 | 3;
 
+/** Microstato di salvataggio sotto la Società (DAS-REV-39 §12, screen 02): discreto, mai un toast. */
+export type ComposeSaveState = {
+  onRetry: (() => void) | null;
+  text: string;
+  tone: "error" | "muted";
+};
+
 type HeaderProps = {
+  /** «Elimina bozza» (§11): assente finché la bozza non esiste sul server. */
+  onMenu?: (() => void) | null;
   onLeading: () => void;
+  saveState?: ComposeSaveState | null;
   society: CommunicationSociety;
   step: ComposeStep;
   title: string;
 };
 
-export function ComposeHeader({ onLeading, society, step, title }: HeaderProps) {
+export function ComposeHeader({ onLeading, onMenu = null, saveState = null, society, step, title }: HeaderProps) {
   const isClose = step === 1;
 
   return (
@@ -43,9 +53,23 @@ export function ComposeHeader({ onLeading, society, step, title }: HeaderProps) 
         >
           <Ionicons color={colors.textNeutral} name={isClose ? "close" : "arrow-back"} size={24} />
         </Pressable>
-        <AppText color="neutralMuted" testID="communication-compose-step" variant="meta">
-          {COMPOSE_COPY.stepOf(step)}
-        </AppText>
+        <View style={styles.barEnd}>
+          <AppText color="neutralMuted" testID="communication-compose-step" variant="meta">
+            {COMPOSE_COPY.stepOf(step)}
+          </AppText>
+          {onMenu ? (
+            <Pressable
+              accessibilityLabel={LIFECYCLE_COPY.menuLabel}
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={onMenu}
+              style={({ pressed }) => [styles.menu, pressed ? styles.pressed : null]}
+              testID="communication-compose-menu"
+            >
+              <Ionicons color={colors.textNeutral} name="ellipsis-horizontal" size={22} />
+            </Pressable>
+          ) : null}
+        </View>
       </View>
 
       <AppText accessibilityRole="header" color="neutral" variant="headingLg">
@@ -71,18 +95,51 @@ export function ComposeHeader({ onLeading, society, step, title }: HeaderProps) 
           </AppText>
         </View>
       </View>
+
+      {saveState ? (
+        <View
+          /* Gli errori si annunciano; «Salvataggio…» / «Salvata» no, per non leggere un annuncio a ogni autosave (§31). */
+          accessibilityLiveRegion={saveState.tone === "error" ? "polite" : "none"}
+          style={styles.saveState}
+          testID="compose-save-state"
+        >
+          <Ionicons
+            color={saveState.tone === "error" ? colors.danger : colors.textNeutralMuted}
+            name={saveState.tone === "error" ? "alert-circle-outline" : "cloud-done-outline"}
+            size={16}
+          />
+          <AppText color={saveState.tone === "error" ? "danger" : "neutralMuted"} style={styles.saveText} variant="meta">
+            {saveState.text}
+          </AppText>
+          {saveState.onRetry ? (
+            <Pressable
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={saveState.onRetry}
+              style={styles.saveRetry}
+              testID="compose-save-retry"
+            >
+              <AppText color="accent" variant="metaStrong">
+                {LIFECYCLE_COPY.saveRetry}
+              </AppText>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }
 
 type NoticeProps = {
+  /** Azione inline (es. «Ricarica», «Rimuovi»): sempre un testo, mai solo un'icona. */
+  action?: { busy?: boolean; label: string; onPress: () => void; testID?: string } | null;
   testID?: string;
   text: string;
   tone?: "error" | "info";
 };
 
-/** Screen 06: avviso informativo con icona; un errore usa il rosso tenue. */
-export function ComposeNotice({ testID, text, tone = "info" }: NoticeProps) {
+/** Screen 06: avviso informativo con icona; un errore usa il rosso tenue. Screen 03: con azione «Ricarica». */
+export function ComposeNotice({ action = null, testID, text, tone = "info" }: NoticeProps) {
   const isError = tone === "error";
 
   return (
@@ -97,9 +154,26 @@ export function ComposeNotice({ testID, text, tone = "info" }: NoticeProps) {
         name={isError ? "alert-circle-outline" : "information-circle-outline"}
         size={20}
       />
-      <AppText color={isError ? "danger" : "neutral"} style={styles.noticeText} variant="bodySm">
-        {text}
-      </AppText>
+      <View style={styles.noticeBody}>
+        <AppText color={isError ? "danger" : "neutral"} style={styles.noticeText} variant="bodySm">
+          {text}
+        </AppText>
+        {action ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ busy: action.busy === true, disabled: action.busy === true }}
+            disabled={action.busy === true}
+            hitSlop={8}
+            onPress={action.onPress}
+            style={styles.noticeAction}
+            testID={action.testID}
+          >
+            <AppText color="accent" variant="metaStrong">
+              {action.label}
+            </AppText>
+          </Pressable>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -110,6 +184,18 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     minHeight: sizes.touchTarget,
+  },
+  barEnd: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing[8],
+  },
+  menu: {
+    alignItems: "center",
+    height: sizes.touchTarget,
+    justifyContent: "center",
+    marginRight: -spacing[10],
+    width: sizes.touchTarget,
   },
   header: {
     backgroundColor: colors.surface,
@@ -137,11 +223,31 @@ const styles = StyleSheet.create({
   noticeInfo: {
     backgroundColor: colors.accentSoft,
   },
-  noticeText: {
+  noticeAction: {
+    alignSelf: "flex-start",
+    justifyContent: "center",
+    minHeight: sizes.touchTarget,
+  },
+  noticeBody: {
     flex: 1,
+  },
+  noticeText: {
+    flexShrink: 1,
   },
   pressed: {
     opacity: 0.7,
+  },
+  saveRetry: {
+    justifyContent: "center",
+    minHeight: sizes.touchTarget,
+  },
+  saveState: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing[6],
+  },
+  saveText: {
+    flexShrink: 1,
   },
   society: {
     alignItems: "center",

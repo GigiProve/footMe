@@ -123,6 +123,24 @@ export const COMPOSER_ORIGINS = [
 
 export type ComposerOrigin = (typeof COMPOSER_ORIGINS)[number];
 
+/**
+ * DAS-REV-39 §27 (decisione 9): «Crea post da questa comunicazione» apre il composer
+ * Post con la Società proprietaria BLOCCATA e il testo precompilato dal server.
+ *
+ * Non è un `ComposerOrigin`: al server si passa `SOCIETY_PROFILE` (già accettato), mentre
+ * `COMMUNICATION` esiste solo come origin di analytics. `prefilledBody` è il testo con cui
+ * il composer si è aperto: serve a distinguere «aperto e basta» da «l'utente ha lavorato»
+ * (nessuna bozza server né conferma di uscita per un prefill intatto).
+ */
+export type ComposerCommunicationEntry = {
+  clubId: string;
+  communicationId: string;
+  prefilledBody: string;
+};
+
+/** Origin delle sole analytics: quelli del server più l'ingresso da Communication (§27). */
+export type ComposerAnalyticsOrigin = ComposerOrigin | "COMMUNICATION";
+
 export type ComposerMode =
   | { kind: "create" }
   | {

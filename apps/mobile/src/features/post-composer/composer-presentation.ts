@@ -73,6 +73,40 @@ export function sameIdentity(
   return a !== null && b !== null && a.type === b.type && a.id === b.id;
 }
 
+/** DAS-REV-39 §27: la Communication non è più leggibile dall'actor (eliminata, fuori scope, non SENT). */
+export const COMPOSER_COMMUNICATION_UNAVAILABLE_COPY = "Questa comunicazione non è più disponibile.";
+
+/**
+ * DAS-REV-39 §27: l'identità di un Post nato da una Communication è la Società proprietaria,
+ * e SOLO quella. Se non è tra le identità che il server autorizza a pubblicare (capability
+ * Post persa) il composer non si apre e il prefill non viene mostrato: nessun ripiego su
+ * PERSON o su un'altra Società (la lista del server è l'autorità, §28).
+ */
+export function communicationIdentity(
+  identities: readonly ComposerIdentity[],
+  societyId: string,
+): ComposerIdentity | null {
+  return identities.find((identity) => identity.type === "society" && identity.id === societyId) ?? null;
+}
+
+/**
+ * DAS-REV-39 §27: l'apertura da Communication è fallita PRIMA di mostrare il testo. `code` è
+ * quello di `CommunicationsError`; il resto non distingue (inesistente, eliminata, non
+ * autorizzata sono indistinguibili, contratto).
+ */
+export function communicationEntryFailure(code: string): { code: ComposerSubmitErrorKind; message: string | null } {
+  switch (code) {
+    case "UNAVAILABLE":
+      return { code: "post_not_found", message: COMPOSER_COMMUNICATION_UNAVAILABLE_COPY };
+    case "FORBIDDEN":
+      return { code: "post_permission_denied", message: null };
+    case "NETWORK":
+      return { code: "network", message: null };
+    default:
+      return { code: "unknown", message: null };
+  }
+}
+
 /**
  * §21–24, §25: l'identity iniziale dipende dall'origin, senza schermata di scelta.
  *  • Home / dettaglio: la persona se può pubblicare, altrimenti il Media, altrimenti
@@ -116,9 +150,15 @@ export function defaultIdentity(
  * `content_identity_change_requires_draft`): prima «Sposta nelle bozze».
  */
 export function hasIdentityChoice(
-  state: Pick<ComposerState, "mode" | "identities" | "identity"> & Partial<Pick<ComposerState, "draft">>,
+  state: Pick<ComposerState, "mode" | "identities" | "identity"> &
+    Partial<Pick<ComposerState, "communication" | "draft">>,
 ): boolean {
   if (state.mode.kind !== "create") {
+    return false;
+  }
+
+  // DAS-REV-39 §27: da una Communication l'autore è la Società proprietaria, senza selector.
+  if (state.communication) {
     return false;
   }
 
@@ -475,6 +515,24 @@ export function isEmpty(state: Pick<ComposerState, "body" | "mentions" | "tagged
   );
 }
 
+/**
+ * DAS-REV-39 §27: il composer aperto da una Communication e lasciato com'è. Il testo
+ * precompilato non è lavoro dell'utente: non rende «modificato» il composer (Annulla chiude
+ * senza dialog) e non crea da solo una bozza sul server (l'apertura non pubblica né salva).
+ * Basta che l'utente tocchi testo, mention, tag o media perché valga la regola normale.
+ */
+export function isUntouchedCommunicationPrefill(
+  state: Pick<ComposerState, "body" | "communication" | "media" | "mentions" | "tagged">,
+): boolean {
+  return (
+    state.communication !== null &&
+    state.body === state.communication.prefilledBody &&
+    state.mentions.length === 0 &&
+    state.tagged.length === 0 &&
+    state.media.length === 0
+  );
+}
+
 function mentionsKey(mentions: readonly ComposerMention[]): string {
   return mentions
     .map((mention) => `${mention.identityType}:${mention.identityId}:${mention.start}:${mention.end}`)
@@ -544,6 +602,10 @@ export function isDirty(state: ComposerState): boolean {
   // HOM-06.2 §167: un programmato è «modificato» se contenuto o data differiscono da quando l'hai aperto.
   if (isEditingScheduled(state)) {
     return state.draft.baselineKey !== contentKey(state);
+  }
+
+  if (isUntouchedCommunicationPrefill(state)) {
+    return false;
   }
 
   // HOM-10 §137, §142: nel Repost «c'è lavoro da non perdere» solo con testo significativo (§62, token soli esclusi):

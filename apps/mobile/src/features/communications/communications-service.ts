@@ -11,14 +11,28 @@ import { classifyDashboardError } from "../dashboard/state/error-classification"
 import type {
   AudienceIntent,
   AudiencePreview,
+  CenterCursor,
+  CenterStatusFilter,
   CommunicationAttachment,
   CommunicationComposeContext,
+  CommunicationEditor,
   CommunicationLimits,
+  CommunicationStatus,
   ComposePeoplePage,
+  DeleteCommunicationResult,
+  EditorAudience,
   PublisherSociety,
+  SaveDraftInput,
+  ScheduleCommunicationInput,
+  ScheduleCommunicationResult,
   SendCommunicationInput,
   SendCommunicationResult,
+  SendNowInput,
+  ScheduledSocietyCommunicationDetail,
   SendOutcomeLookup,
+  SentSocietyCommunicationDetail,
+  SocietyCommunicationDetailResult,
+  SocietyCommunicationRow,
   UploadedCommunicationAttachment,
   CommunicationCursor,
   CommunicationFilter,
@@ -31,7 +45,6 @@ import type {
   ReadStatusFilter,
   ReadStatusPage,
   SharedCommunicationContent,
-  SocietyCommunicationDetail,
   SocietyCommunicationsPage,
 } from "./communications-types";
 
@@ -55,7 +68,14 @@ export type CommunicationsErrorCode =
   | "ATTACHMENT"
   | "AUDIENCE_EMPTY"
   | "AUDIENCE_INVALID"
-  | "OPERATION_CONFLICT";
+  | "OPERATION_CONFLICT"
+  /* DAS-REV-39 §13, §18, §22: versione attesa ≠ corrente; stato non compatibile
+     (`detail` = sent | deleted | draft | scheduled); squadre/persone non più
+     valide al programma; orario non accettabile (`detail` = motivo). */
+  | "VERSION_CONFLICT"
+  | "INVALID_STATE"
+  | "AUDIENCE_UNAVAILABLE"
+  | "SCHEDULE_INVALID";
 
 export class CommunicationsError extends Error {
   code: CommunicationsErrorCode;
@@ -90,6 +110,27 @@ export function toCommunicationsError(error: unknown): CommunicationsError {
 
   if (message.includes("COMMUNICATIONS_FORBIDDEN")) {
     return new CommunicationsError("FORBIDDEN", message);
+  }
+
+  /* DAS-REV-39: prima dei tag generici, perché `COMMUNICATION_INVALID_STATE`
+     contiene `COMMUNICATION_INVALID`. */
+  const lifecycle =
+    /(COMMUNICATION_VERSION_CONFLICT|COMMUNICATION_INVALID_STATE|COMMUNICATION_AUDIENCE_UNAVAILABLE|COMMUNICATION_SCHEDULE_INVALID)(?::([\w-]+))?/.exec(
+      message,
+    );
+
+  if (lifecycle) {
+    const [, tag, detail = null] = lifecycle;
+    const code: CommunicationsErrorCode =
+      tag === "COMMUNICATION_VERSION_CONFLICT"
+        ? "VERSION_CONFLICT"
+        : tag === "COMMUNICATION_INVALID_STATE"
+          ? "INVALID_STATE"
+          : tag === "COMMUNICATION_AUDIENCE_UNAVAILABLE"
+            ? "AUDIENCE_UNAVAILABLE"
+            : "SCHEDULE_INVALID";
+
+    return new CommunicationsError(code, message, detail);
   }
 
   const controlled = /(COMMUNICATION_INVALID|COMMUNICATION_ATTACHMENT_[A-Z_]+|COMMUNICATION_AUDIENCE_EMPTY|COMMUNICATION_AUDIENCE_INVALID|OPERATION_CONTENT_CHANGED)(?::([\w-]+))?/.exec(
@@ -266,73 +307,179 @@ export async function markMyCommunicationRead(communicationId: string): Promise<
 }
 
 type RawSocietyRow = {
-  audience_label: string;
+  audience_label: string | null;
   communication_id: string;
-  published_at: string;
-  recipient_count: number | string;
-  title: string;
+  failed: boolean | null;
+  published_at: string | null;
+  recipient_count: number | string | null;
+  scheduled_at: string | null;
+  scheduled_timezone?: string | null;
+  sort_at: string;
+  status: string;
+  title: string | null;
+  updated_at: string;
 };
 
-/** listSocietyCommunications (§19). */
-export async function fetchSocietyCommunicationsPage(input: {
-  clubId: string;
-  cursor: CommunicationCursor | null;
-  query: string;
-}): Promise<SocietyCommunicationsPage> {
-  const raw = await callRpc<(RawPage<RawSocietyRow> & { can_send?: boolean }) | null>("fetch_society_communications", {
-    p_before_id: input.cursor?.beforeId ?? null,
-    p_before_published_at: input.cursor?.beforePublishedAt ?? null,
-    p_club_id: input.clubId,
-    p_limit: COMMUNICATIONS_PAGE_SIZE,
-    p_query: input.query.trim() || null,
-  });
+const STATUSES: readonly CommunicationStatus[] = ["draft", "scheduled", "sent"];
+
+function statusOf(value: unknown): CommunicationStatus {
+  return STATUSES.find((status) => status === value) ?? "sent";
+}
+
+/** `recipient_count` null = non disponibile: mai un 0 inventato (DAS-REV-39 §10). */
+export function mapCenterRow(raw: RawSocietyRow): SocietyCommunicationRow {
+  const count = raw.recipient_count === null || raw.recipient_count === undefined ? null : Number(raw.recipient_count);
 
   return {
+    audienceLabel: raw.audience_label?.trim() || null,
+    communicationId: raw.communication_id,
+    failed: raw.failed === true,
+    publishedAt: raw.published_at ?? null,
+    recipientCount: count !== null && Number.isFinite(count) ? count : null,
+    scheduledAt: raw.scheduled_at ?? null,
+    scheduledTimezone: raw.scheduled_timezone?.trim() || null,
+    sortAt: raw.sort_at ?? raw.updated_at,
+    status: statusOf(raw.status),
+    title: raw.title?.trim() ?? "",
+    updatedAt: raw.updated_at,
+  };
+}
+
+/**
+ * listSocietyCommunications (§19; DAS-REV-39 §10). Filtro di stato, ricerca e
+ * cursore `(sort_at, id)` vanno al server: ordinamento e paginazione sono suoi.
+ * I filtri Bozze/Programmate senza `can_draft` tornano vuoti dal server.
+ */
+export async function fetchSocietyCommunicationsPage(input: {
+  clubId: string;
+  cursor: CenterCursor | null;
+  query: string;
+  status?: CenterStatusFilter;
+}): Promise<SocietyCommunicationsPage> {
+  const raw = await callRpc<
+    | (RawPage<RawSocietyRow> & {
+        can_draft?: boolean;
+        can_send?: boolean;
+        next_cursor?: { at?: string; id?: string } | null;
+      })
+    | null
+  >("fetch_society_communications", {
+    p_club_id: input.clubId,
+    p_cursor_at: input.cursor?.at ?? null,
+    p_cursor_id: input.cursor?.id ?? null,
+    p_limit: COMMUNICATIONS_PAGE_SIZE,
+    p_query: input.query.trim() || null,
+    p_status: input.status ?? "all",
+  });
+  const cursor = raw?.next_cursor;
+
+  return {
+    canDraft: raw?.can_draft === true,
     canSend: raw?.can_send === true,
     hasMore: raw?.has_more === true,
-    items: (raw?.items ?? []).map((row) => ({
-      audienceLabel: row.audience_label,
-      communicationId: row.communication_id,
-      publishedAt: row.published_at,
-      recipientCount: Number(row.recipient_count) || 0,
-      title: row.title,
-    })),
+    items: (raw?.items ?? []).map(mapCenterRow),
+    nextCursor: cursor?.at && cursor.id ? { at: cursor.at, id: cursor.id } : null,
   };
 }
 
 type RawSocietyDetail = RawMyDetail & {
   audience_label: string;
+  can_create_post?: boolean;
+  can_duplicate?: boolean;
+  can_share?: boolean;
   read_count: number | string | null;
   recipient_count: number | string;
+  status?: string;
 };
 
-/** getSocietyCommunication (§20). Non scrive read_at, anche se l'actor è destinatario. */
-export async function fetchSocietyCommunication(input: {
-  clubId: string;
-  communicationId: string;
-}): Promise<SocietyCommunicationDetail> {
-  const raw = await callRpc<RawSocietyDetail | null>("fetch_society_communication_detail", {
-    p_club_id: input.clubId,
-    p_communication_id: input.communicationId,
-  });
+type RawScheduledDetail = {
+  attachments: RawAttachment[] | null;
+  audience_label: string | null;
+  body: string;
+  can_send?: boolean;
+  communication_id: string;
+  current_recipient_count: number | string | null;
+  failure: { code?: string; failed_at?: string } | null;
+  scheduled_at: string;
+  scheduled_timezone: string | null;
+  shareable: boolean;
+  society: RawSociety;
+  status: "scheduled";
+  title: string;
+  version: number | string;
+};
 
-  if (!raw) {
-    throw new CommunicationsError("UNAVAILABLE");
-  }
+export function mapScheduledDetail(raw: RawScheduledDetail): ScheduledSocietyCommunicationDetail {
+  const count = raw.current_recipient_count;
 
+  return {
+    attachments: (raw.attachments ?? []).map(mapAttachment),
+    audienceLabel: raw.audience_label?.trim() || null,
+    body: raw.body,
+    canSend: raw.can_send === true,
+    communicationId: raw.communication_id,
+    currentRecipientCount: count === null || count === undefined || !Number.isFinite(Number(count)) ? null : Number(count),
+    failure: raw.failure?.failed_at ? { code: raw.failure.code ?? "internal_error", failedAt: raw.failure.failed_at } : null,
+    scheduledAt: raw.scheduled_at,
+    scheduledTimezone: raw.scheduled_timezone ?? "",
+    shareable: raw.shareable === true,
+    society: mapSociety(raw.society),
+    status: "scheduled",
+    title: raw.title,
+    version: Number(raw.version) || 0,
+  };
+}
+
+function mapSentDetail(raw: RawSocietyDetail): SentSocietyCommunicationDetail {
   return {
     attachments: (raw.attachments ?? []).map(mapAttachment),
     audienceLabel: raw.audience_label,
     body: raw.body,
+    canCreatePost: raw.can_create_post === true,
+    canDuplicate: raw.can_duplicate === true,
+    canShare: raw.can_share === true,
     communicationId: raw.communication_id,
     publishedAt: raw.published_at,
     readCount: raw.read_count === null || raw.read_count === undefined ? null : Number(raw.read_count),
     recipientCount: Number(raw.recipient_count) || 0,
     shareable: raw.shareable === true,
     society: mapSociety(raw.society),
+    status: "sent",
     title: raw.title,
   };
 }
+
+/**
+ * getSocietyCommunication (§20; DAS-REV-39 §18). Non scrive read_at, anche se
+ * l'actor è destinatario. Tre esiti: la route sceglie la vista (inviata,
+ * programmata, bozza → composer).
+ */
+export async function fetchSocietyCommunicationDetail(input: {
+  clubId: string;
+  communicationId: string;
+}): Promise<SocietyCommunicationDetailResult> {
+  const raw = await callRpc<(RawSocietyDetail | RawScheduledDetail | { communication_id: string; status: "draft" }) | null>(
+    "fetch_society_communication_detail",
+    { p_club_id: input.clubId, p_communication_id: input.communicationId },
+  );
+
+  if (!raw) {
+    throw new CommunicationsError("UNAVAILABLE");
+  }
+
+  if (raw.status === "draft") {
+    return { communicationId: raw.communication_id, status: "draft" };
+  }
+
+  if (raw.status === "scheduled") {
+    return mapScheduledDetail(raw as RawScheduledDetail);
+  }
+
+  return mapSentDetail(raw as RawSocietyDetail);
+}
+
+/** Nome storico del servizio (DAS-REV-36): stessa funzione, stesso ritorno esteso. */
+export const fetchSocietyCommunication = fetchSocietyCommunicationDetail;
 
 /**
  * getCommunicationAttachmentAccess (§21). La policy di Storage risolve la
@@ -431,15 +578,24 @@ export async function fetchCommunicationComposeContext(clubId: string): Promise<
 
   const teams = Array.isArray(raw.teams) ? (raw.teams as Raw[]) : [];
 
+  const policy = (raw.schedule_policy ?? {}) as Raw;
+
   return {
+    canDraft: raw.can_draft === true,
     canWholeSociety: raw.can_whole_society === true,
     limits: mapLimits(raw.limits),
+    schedulePolicy: {
+      maxHorizonDays: num(policy.max_horizon_days),
+      minLeadMinutes: num(policy.min_lead_minutes),
+    },
     society: mapSociety(raw.society as RawSociety),
     teams: teams.map((team) => ({
       peopleCount: num(team.people_count),
       teamId: str(team.team_id),
       teamName: str(team.team_name),
     })),
+    /* Il fuso lo dà il server: il client non ne inventa uno (DAS-REV-39 QA-046). */
+    timezone: str(raw.timezone),
   };
 }
 
@@ -531,6 +687,202 @@ export async function fetchCommunicationSendResult(operationKey: string): Promis
   }
 
   return { status: "not_found" };
+}
+
+// ── DAS-REV-39: bozza persistente, programmazione, duplicazione ─────────────
+
+function mapEditorAudience(raw: unknown): EditorAudience {
+  const row = (raw ?? {}) as Raw;
+  const teams = Array.isArray(row.teams) ? (row.teams as Raw[]) : [];
+  const persons = Array.isArray(row.persons) ? (row.persons as Raw[]) : [];
+
+  return {
+    mode: row.mode === "society" || row.mode === "selected" ? row.mode : null,
+    personIds: ids(row.person_ids),
+    persons: persons.map((person) => ({
+      avatarUrl: strOrNull(person.avatar_url),
+      fullName: str(person.full_name),
+      profileId: str(person.profile_id),
+    })),
+    teamIds: ids(row.team_ids),
+    teams: teams.map((team) => ({ teamId: str(team.team_id), teamName: str(team.team_name) })),
+  };
+}
+
+/** Proiezione editor del server (`fetch_communication_editor` e comandi di lifecycle). */
+export function mapEditor(raw: unknown): CommunicationEditor {
+  const row = (raw ?? {}) as Raw;
+  const communicationId = str(row.communication_id);
+
+  if (!communicationId) {
+    throw new CommunicationsError("UNKNOWN", "EDITOR_RESULT_MALFORMED");
+  }
+
+  const attachments = Array.isArray(row.attachments) ? (row.attachments as Raw[]) : [];
+  const failure = (row.failure ?? null) as Raw | null;
+
+  return {
+    attachments: attachments.map((item) => ({
+      assetId: str(item.asset_id),
+      fileName: str(item.file_name),
+      isAvailable: item.is_available === true,
+      mimeType: str(item.mime_type),
+      sizeBytes: num(item.size_bytes),
+      storagePath: str(item.storage_path),
+    })),
+    audience: mapEditorAudience(row.audience),
+    body: str(row.body),
+    clubId: str(row.club_id),
+    communicationId,
+    failure: failure && strOrNull(failure.failed_at) ? { code: str(failure.code) || "internal_error", failedAt: str(failure.failed_at) } : null,
+    scheduledAt: strOrNull(row.scheduled_at),
+    scheduledTimezone: strOrNull(row.scheduled_timezone),
+    shareable: row.shareable === true,
+    status: row.status === "scheduled" ? "scheduled" : "draft",
+    title: str(row.title),
+    updatedAt: str(row.updated_at),
+    version: num(row.version),
+  };
+}
+
+/**
+ * saveCommunicationDraft (§11-§13). Creazione con id e versione null; update
+ * con CAS sulla versione che il client conosce. Il comando non decide mai
+ * lo stato né la Società: lo stato lo dice la risposta.
+ */
+export async function saveCommunicationDraft(input: SaveDraftInput): Promise<CommunicationEditor> {
+  const raw = await callRpc<Raw | null>("save_communication_draft", {
+    p_attachment_ids: input.attachmentIds,
+    p_audience: {
+      mode: input.audience.mode,
+      person_ids: input.audience.mode === "society" ? [] : input.audience.personIds,
+      team_ids: input.audience.mode === "society" ? [] : input.audience.teamIds,
+    },
+    p_body: input.body,
+    p_club_id: input.clubId,
+    p_communication_id: input.communicationId,
+    p_expected_version: input.expectedVersion,
+    p_operation_key: input.operationKey,
+    p_shareable: input.shareable,
+    p_title: input.title,
+  });
+
+  return mapEditor(raw);
+}
+
+/** Riprende una bozza o programmata (§11). SENT → `INVALID_STATE:sent`. */
+export async function fetchCommunicationEditor(input: { clubId: string; communicationId: string }): Promise<CommunicationEditor> {
+  return mapEditor(
+    await callRpc<Raw | null>("fetch_communication_editor", {
+      p_club_id: input.clubId,
+      p_communication_id: input.communicationId,
+    }),
+  );
+}
+
+/** Elimina presend (§11, §18). Già eliminata = idempotente; SENT → `INVALID_STATE:sent`. */
+export async function deleteCommunication(input: {
+  clubId: string;
+  communicationId: string;
+  expectedVersion: number;
+}): Promise<DeleteCommunicationResult> {
+  await callRpc<Raw | null>("delete_communication", {
+    p_club_id: input.clubId,
+    p_communication_id: input.communicationId,
+    p_expected_version: input.expectedVersion,
+  });
+
+  return { status: "deleted" };
+}
+
+/**
+ * schedule_communication (§16-§17). Il client manda data e ora CIVILI più il
+ * fuso ricevuto dal server, mai un istante (decisione 6): la conversione,
+ * l'ora legale e il lead time sono del server.
+ */
+export async function scheduleCommunication(input: ScheduleCommunicationInput): Promise<ScheduleCommunicationResult> {
+  const raw = await callRpc<Raw | null>("schedule_communication", {
+    p_club_id: input.clubId,
+    p_communication_id: input.communicationId,
+    p_expected_version: input.expectedVersion,
+    p_local_date: input.localDate,
+    p_local_time: input.localTime,
+    p_operation_key: input.operationKey,
+    p_timezone: input.timezone,
+  });
+
+  return { ...mapEditor(raw), ambiguous: raw?.ambiguous === true, recipientCount: num(raw?.recipient_count) };
+}
+
+/** Torna a bozza (§18): stesso id, contenuto conservato, programmazione rimossa. */
+export async function returnCommunicationToDraft(input: {
+  clubId: string;
+  communicationId: string;
+  expectedVersion: number;
+}): Promise<CommunicationEditor> {
+  return mapEditor(
+    await callRpc<Raw | null>("return_communication_to_draft", {
+      p_club_id: input.clubId,
+      p_communication_id: input.communicationId,
+      p_expected_version: input.expectedVersion,
+    }),
+  );
+}
+
+/**
+ * previewCommunicationSend (§15): risolve la definizione SALVATA, non quella
+ * del client. Il token vale per questa Communication e versione.
+ */
+export async function previewCommunicationSend(input: { clubId: string; communicationId: string }): Promise<AudiencePreview> {
+  return mapPreview(
+    await callRpc<Raw | null>("preview_communication_send", {
+      p_club_id: input.clubId,
+      p_communication_id: input.communicationId,
+    }),
+  );
+}
+
+/**
+ * sendCommunicationNow (§15, §20): stessa pipeline del worker. Come
+ * `sendCommunication`, un errore di rete qui NON dice che non è partita:
+ * si recupera l'esito con la stessa chiave (`fetchCommunicationSendResult`).
+ */
+export async function sendCommunicationNow(input: SendNowInput): Promise<SendCommunicationResult> {
+  const raw = await callRpc<Raw | null>("send_communication_now", {
+    p_audience_token: input.audienceToken,
+    p_club_id: input.clubId,
+    p_communication_id: input.communicationId,
+    p_expected_version: input.expectedVersion,
+    p_operation_key: input.operationKey,
+    p_source: input.source,
+  });
+
+  if (raw?.status === "audience_changed") {
+    return { preview: mapPreview(raw.preview), status: "audience_changed" };
+  }
+
+  const communicationId = str(raw?.communication_id);
+
+  if (raw?.status !== "sent" || !communicationId) {
+    throw new CommunicationsError("UNKNOWN", "SEND_RESULT_MALFORMED");
+  }
+
+  return { communicationId, recipientCount: num(raw.recipient_count), replayed: raw.replayed === true, status: "sent" };
+}
+
+/** Duplica una SENT in una nuova bozza (§25). Stessa chiave = stessa bozza. */
+export async function duplicateCommunication(input: {
+  clubId: string;
+  operationKey: string;
+  sourceId: string;
+}): Promise<CommunicationEditor> {
+  return mapEditor(
+    await callRpc<Raw | null>("duplicate_communication", {
+      p_club_id: input.clubId,
+      p_operation_key: input.operationKey,
+      p_source_id: input.sourceId,
+    }),
+  );
 }
 
 // ── Allegati (§11) ─────────────────────────────────────────────────────────

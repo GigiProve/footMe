@@ -156,3 +156,37 @@ describe("summarizeTickets", () => {
     expect(out.invalidTokens).toHaveLength(2);
   });
 });
+
+// DAS-REV-39 §24: push di una Communication sulla stessa coda.
+describe("buildMessages — push di comunicazione", () => {
+  const comm = (over: Partial<ClaimedDelivery> = {}): ClaimedDelivery => ({
+    d_id: 3,
+    d_notification_id: null,
+    d_recipient: "u1",
+    d_priority: "high",
+    d_title: "AC Como",
+    d_body: "Convocazione allenamento",
+    d_data: { communication_id: "k1", kind: "communication" },
+    d_tokens: [{ device_id: "a", token: "ExponentPushToken[aaa]" }],
+    d_kind: "communication",
+    d_thread_id: null,
+    d_ttl_seconds: 21000,
+    ...over,
+  });
+
+  it("dati = solo communication_id e kind; titolo Società, corpo titolo; nessun thread", () => {
+    const [m] = buildMessages(comm());
+    expect(m.data).toEqual({ communication_id: "k1", kind: "communication" });
+    expect(m.title).toBe("AC Como");
+    expect(m.body).toBe("Convocazione allenamento");
+    expect("threadId" in m).toBe(false);
+    expect(m.ttl).toBe(21000);
+  });
+
+  it("chiavi estranee nei dati non viaggiano", () => {
+    const [m] = buildMessages(
+      comm({ d_data: { communication_id: "k1", kind: "communication", body: "segreto" } as ClaimedDelivery["d_data"] }),
+    );
+    expect(Object.keys(m.data).sort()).toEqual(["communication_id", "kind"]);
+  });
+});

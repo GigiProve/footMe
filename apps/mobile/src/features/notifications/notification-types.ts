@@ -21,7 +21,9 @@ export type NotificationTargetType =
   | "content"
   | "comment"
   | "scheduled_content"
-  | "conversation";
+  | "conversation"
+  /** DAS-REV-39 §23: l'alert di una Communication programmata non inviata; `params.club_id` dice la Società. */
+  | "communication";
 
 export type NotificationActor = {
   /** Falso quando l'identità è stata cancellata (§266): nome e avatar mancano. */

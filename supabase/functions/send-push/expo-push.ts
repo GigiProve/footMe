@@ -14,6 +14,8 @@
  *   - notifica della campanella  → `{ notification_id }` (invariato);
  *   - chat / lifecycle           → `{ conversation_id, period_id, kind }`
  *     (solo identificativi tecnici, il testo non viaggia nei dati).
+ *   - comunicazione (DAS-REV-39 §24) → `{ communication_id, kind: "communication" }`
+ *     (il dettaglio personale rivalida al tap; nessun thread).
  * `threadId` = conversation_id quando la push riguarda una conversazione
  * (iOS raggruppa per conversazione). MAI `collapseId`: sostituirebbe
  * messaggi distinti della stessa chat. `ttl` (secondi) è il residuo deciso
@@ -26,7 +28,8 @@ export type ConversationPushData = {
   period_id: string | null;
   kind: "message" | "lifecycle";
 };
-export type PushData = NotificationPushData | ConversationPushData;
+export type CommunicationPushData = { communication_id: string; kind: "communication" };
+export type PushData = NotificationPushData | ConversationPushData | CommunicationPushData;
 
 export type ClaimedDelivery = {
   d_id: number;
@@ -36,11 +39,14 @@ export type ClaimedDelivery = {
   d_priority: "high" | "medium" | "low";
   d_title: string | null;
   d_body: string | null;
-  d_data: Partial<NotificationPushData> & Partial<ConversationPushData>;
+  d_data: Partial<NotificationPushData> & Partial<Omit<ConversationPushData, "kind">> & {
+    communication_id?: string;
+    kind?: string;
+  };
   d_tokens: { device_id: string; token: string }[];
   /* Assenti se il database è ancora alla versione precedente della claim:
      la funzione resta compatibile con le righe nel vecchio formato. */
-  d_kind?: "notification" | "chat_message" | "group_lifecycle";
+  d_kind?: "notification" | "chat_message" | "group_lifecycle" | "communication";
   d_thread_id?: string | null;
   d_ttl_seconds?: number | null;
 };
@@ -66,6 +72,9 @@ export function buildData(delivery: ClaimedDelivery): PushData {
   const kind = delivery.d_kind ?? "notification";
   if (kind === "notification") {
     return { notification_id: delivery.d_data.notification_id ?? delivery.d_notification_id ?? "" };
+  }
+  if (kind === "communication") {
+    return { communication_id: delivery.d_data.communication_id ?? "", kind: "communication" };
   }
   return {
     conversation_id: delivery.d_data.conversation_id ?? "",

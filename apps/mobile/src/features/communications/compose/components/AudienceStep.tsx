@@ -25,6 +25,8 @@ type Props = {
   canWholeSociety: boolean;
   fetchingNext: boolean;
   notice: string | null;
+  /** «Rimuovi» (DAS-REV-39 §14): squadre o persone non più disponibili di una bozza ripresa, mai tolte in silenzio. */
+  noticeAction?: { label: string; onPress: () => void } | null;
   onEndReached: () => void;
   onRetryPeople: () => void;
   onRetryTeams: () => void;
@@ -140,6 +142,7 @@ export function AudienceStep(props: Props) {
     canWholeSociety,
     fetchingNext,
     notice,
+    noticeAction = null,
     onEndReached,
     onRetryPeople,
     onRetryTeams,
@@ -163,7 +166,13 @@ export function AudienceStep(props: Props) {
 
   const header = (
     <View style={styles.header}>
-      {notice ? <ComposeNotice testID="compose-audience-notice" text={notice} /> : null}
+      {notice ? (
+        <ComposeNotice
+          action={noticeAction ? { ...noticeAction, testID: "compose-audience-notice-action" } : null}
+          testID="compose-audience-notice"
+          text={notice}
+        />
+      ) : null}
 
       {canWholeSociety ? (
         /* Screen 02: casella a sinistra, titolo nero e helper grigio (Foundation). */

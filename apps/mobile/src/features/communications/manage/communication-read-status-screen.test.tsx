@@ -9,7 +9,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CommunicationsError } from "../communications-service";
-import type { ReadStatusPage, ReadStatusRow, SocietyCommunicationDetail } from "../communications-types";
+import type { ReadStatusPage, ReadStatusRow, SentSocietyCommunicationDetail } from "../communications-types";
 import { CommunicationReadStatusScreen } from "./CommunicationReadStatusScreen";
 import { SocietyCommunicationDetailScreen } from "./SocietyCommunicationDetailScreen";
 
@@ -23,6 +23,12 @@ const routerMocks = vi.hoisted(() => ({
   replace: vi.fn(),
 }));
 
+// DAS-REV-39: il dettaglio amministrativo usa il toast (Duplica).
+vi.mock("../../../ui", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return { ...actual, useToast: () => ({ showToast: () => undefined }) };
+});
+
 vi.mock("expo-router", async () => {
   const ReactModule = await import("react");
   return {
@@ -33,13 +39,16 @@ vi.mock("expo-router", async () => {
   };
 });
 
+/* Il dettaglio importa il flusso Condividi (share-links → expo-clipboard), che non si carica nei test. */
+vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn() }));
+
 vi.mock("../../auth/use-session", () => ({
   useSession: () => ({ profile: { id: "mario" } }),
 }));
 
 const serviceMocks = vi.hoisted(() => ({
   fetchCommunicationReadStatus: vi.fn(),
-  fetchSocietyCommunication: vi.fn(),
+  fetchSocietyCommunicationDetail: vi.fn(),
 }));
 
 vi.mock("../communications-service", async (importOriginal) => {
@@ -105,16 +114,21 @@ function fakeServer(input: { cursor: string | null; filter: "all" | "read" | "un
   };
 }
 
-const adminDetail = (patch: Partial<SocietyCommunicationDetail> = {}): SocietyCommunicationDetail => ({
+/** DAS-REV-39 §24: il dettaglio amministrativo è un'unione per `status`; qui il ramo SENT, senza azioni. */
+const adminDetail = (patch: Partial<SentSocietyCommunicationDetail> = {}): SentSocietyCommunicationDetail => ({
   attachments: [],
   audienceLabel: "Prima squadra + 2 persone",
   body: "Corpo",
+  canCreatePost: false,
+  canDuplicate: false,
+  canShare: false,
   communicationId: "c1",
   publishedAt: new Date().toISOString(),
   readCount: 19,
   recipientCount: 26,
   shareable: false,
   society: { id: "club-1", isVerified: true, logoUrl: null, name: "AC Como" },
+  status: "sent",
   title: "Convocazione allenamento",
   ...patch,
 });
@@ -175,7 +189,7 @@ async function typeSearch(tree: TestRenderer.ReactTestRenderer, value: string) {
 beforeEach(() => {
   routerMocks.params = { clubId: "club-1" };
   serviceMocks.fetchCommunicationReadStatus.mockImplementation(async (input) => fakeServer(input));
-  serviceMocks.fetchSocietyCommunication.mockResolvedValue(adminDetail());
+  serviceMocks.fetchSocietyCommunicationDetail.mockResolvedValue(adminDetail());
 });
 
 afterEach(() => {
@@ -388,7 +402,7 @@ describe("DAS-REV-38 dettaglio amministrativo → Stato lettura (§9)", () => {
   });
 
   it("senza capability nominativa (readCount null) nessuna riga Letture e nessun chevron", async () => {
-    serviceMocks.fetchSocietyCommunication.mockResolvedValue(adminDetail({ readCount: null }));
+    serviceMocks.fetchSocietyCommunicationDetail.mockResolvedValue(adminDetail({ readCount: null }));
     const tree = await render(<SocietyCommunicationDetailScreen communicationId="c1" />);
 
     expect(icons(tree)).not.toContain("chevron-forward");

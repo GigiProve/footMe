@@ -10,6 +10,9 @@
  *
  * La vista a schermo intero si monta solo fuori dal pannello: aprire il
  * pannello non carica le conversazioni (§14), che partono quando serve.
+ *
+ * DAS-REV-39 §26: lo stesso host serve il pannello della Società proprietaria
+ * (`target.admin`); «Crea post» chiude il pannello e apre il composer Post (§27).
  */
 import { Modal } from "react-native";
 
@@ -34,6 +37,7 @@ export function CommunicationShareHost({ onClosed, target }: Props) {
           busy={flow.linkBusy}
           notice={flow.notice}
           onCopyLink={flow.copyLink}
+          onCreatePost={flow.createPost}
           onExternalShare={flow.externalShare}
           onRetryNotice={flow.retryNotice}
           onSendOnProlink={flow.openPicker}
@@ -49,6 +53,7 @@ export function CommunicationShareHost({ onClosed, target }: Props) {
       >
         {flow.step === "panel" ? null : (
           <CommunicationShareSheet
+            active={flow.step === "picker"}
             deliveryCount={flow.deliveryCount}
             hasDelivered={flow.hasDelivered}
             onChangeText={flow.setText}

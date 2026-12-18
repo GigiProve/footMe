@@ -11,7 +11,7 @@ import {
   createAttachmentUrl,
   fetchMyCommunication,
   fetchMyCommunicationsPage,
-  fetchSocietyCommunication,
+  fetchSocietyCommunicationDetail,
   fetchSocietyCommunicationsPage,
   markMyCommunicationRead,
   toCommunicationsError,
@@ -170,8 +170,10 @@ describe("proiezioni (§11)", () => {
       error: null,
     });
 
-    const detail = await fetchSocietyCommunication({ clubId: "club-1", communicationId: "c1" });
+    const detail = await fetchSocietyCommunicationDetail({ clubId: "club-1", communicationId: "c1" });
 
+    /* Senza `status` nel payload (server precedente) è la proiezione inviata di sempre. */
+    if (detail.status !== "sent") throw new Error("atteso SENT");
     expect(detail.readCount).toBeNull();
     expect(detail.recipientCount).toBe(26);
     expect(rpcMock).toHaveBeenCalledWith("fetch_society_communication_detail", {
@@ -180,27 +182,120 @@ describe("proiezioni (§11)", () => {
     });
   });
 
-  it("Centro: la Società del contesto va al server", async () => {
+  it("Centro: la Società, il filtro di stato e il cursore del server vanno al server (DAS-REV-39 §10)", async () => {
+    rpcMock.mockResolvedValue({
+      data: {
+        can_draft: true,
+        can_send: true,
+        has_more: true,
+        items: [
+          {
+            audience_label: "Prima squadra",
+            communication_id: "c1",
+            failed: false,
+            published_at: "2026-12-18T13:32:00Z",
+            recipient_count: "26",
+            scheduled_at: null,
+            sort_at: "2026-12-18T13:32:00Z",
+            status: "sent",
+            title: "Convocazione allenamento",
+            updated_at: "2026-12-18T13:32:00Z",
+          },
+        ],
+        next_cursor: { at: "2026-12-18T13:32:00Z", id: "c1" },
+      },
+      error: null,
+    });
+
+    const page = await fetchSocietyCommunicationsPage({
+      clubId: "club-1",
+      cursor: { at: "2026-12-19T09:00:00Z", id: "c9" },
+      query: "  riunione ",
+      status: "scheduled",
+    });
+
+    expect(page.items[0]).toMatchObject({ recipientCount: 26, status: "sent" });
+    expect(page.canDraft).toBe(true);
+    expect(page.nextCursor).toEqual({ at: "2026-12-18T13:32:00Z", id: "c1" });
+    expect(rpcMock).toHaveBeenCalledWith("fetch_society_communications", {
+      p_club_id: "club-1",
+      p_cursor_at: "2026-12-19T09:00:00Z",
+      p_cursor_id: "c9",
+      p_limit: 20,
+      p_query: "riunione",
+      p_status: "scheduled",
+    });
+  });
+
+  it("Centro: un conteggio non disponibile resta null, mai uno 0 inventato", async () => {
     rpcMock.mockResolvedValue({
       data: {
         has_more: false,
         items: [
           {
-            audience_label: "Prima squadra",
-            communication_id: "c1",
-            published_at: "2026-12-18T13:32:00Z",
-            recipient_count: "26",
-            title: "Convocazione allenamento",
+            audience_label: null,
+            communication_id: "c2",
+            failed: true,
+            published_at: null,
+            recipient_count: null,
+            scheduled_at: "2026-12-19T08:00:00Z",
+            sort_at: "2026-12-19T08:00:00Z",
+            status: "scheduled",
+            title: null,
+            updated_at: "2026-12-18T12:00:00Z",
           },
         ],
+        next_cursor: null,
       },
       error: null,
     });
 
     const page = await fetchSocietyCommunicationsPage({ clubId: "club-1", cursor: null, query: "" });
 
-    expect(page.items[0].recipientCount).toBe(26);
-    expect(rpcMock.mock.calls[0][1]).toMatchObject({ p_club_id: "club-1", p_query: null });
+    expect(page.items[0]).toMatchObject({ audienceLabel: null, failed: true, recipientCount: null, title: "" });
+    expect(page.canDraft).toBe(false);
+    expect(rpcMock.mock.calls[0][1]).toMatchObject({ p_club_id: "club-1", p_query: null, p_status: "all" });
+  });
+
+  it("dettaglio: tre esiti, programmata e bozza non portano Letture né published_at", async () => {
+    rpcMock.mockResolvedValueOnce({
+      data: {
+        attachments: [],
+        audience_label: "Staff tecnico",
+        body: "Ci incontriamo il 25 settembre alle 09:00.",
+        can_send: true,
+        communication_id: "c3",
+        current_recipient_count: 8,
+        failure: { code: "audience_empty", failed_at: "2026-12-19T08:00:05Z" },
+        scheduled_at: "2026-12-19T08:00:00Z",
+        scheduled_timezone: "Europe/Rome",
+        shareable: false,
+        society,
+        status: "scheduled",
+        title: "Riunione staff tecnico",
+        version: 4,
+      },
+      error: null,
+    });
+
+    const scheduled = await fetchSocietyCommunicationDetail({ clubId: "club-1", communicationId: "c3" });
+
+    expect(scheduled).toMatchObject({
+      canSend: true,
+      currentRecipientCount: 8,
+      failure: { code: "audience_empty", failedAt: "2026-12-19T08:00:05Z" },
+      scheduledTimezone: "Europe/Rome",
+      status: "scheduled",
+      version: 4,
+    });
+    expect(Object.keys(scheduled)).not.toContain("readCount");
+    expect(Object.keys(scheduled)).not.toContain("publishedAt");
+
+    rpcMock.mockResolvedValueOnce({ data: { communication_id: "c4", status: "draft" }, error: null });
+    await expect(fetchSocietyCommunicationDetail({ clubId: "club-1", communicationId: "c4" })).resolves.toEqual({
+      communicationId: "c4",
+      status: "draft",
+    });
   });
 });
 

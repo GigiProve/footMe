@@ -9,11 +9,17 @@ import {
   attachmentAccessibilityLabel,
   attachmentMeta,
   centerBodyState,
+  centerEmptyCopy,
+  centerRowLines,
+  centerTabs,
+  effectiveCenterFilter,
   formatFileSize,
   formatInboxDate,
   formatSentLabel,
+  formatUpdatedLabel,
   inboxBodyState,
   monotonicReadAt,
+  nextCenterCursorOf,
   nextCursorOf,
   readsSummary,
   rowAccessibilityLabel,
@@ -22,6 +28,7 @@ import {
   tabCounterValue,
   uniqueCommunications,
 } from "./communications-presentation";
+import type { SocietyCommunicationRow, SocietyCommunicationsPage } from "./communications-types";
 
 /** Orologio di test: 18 dicembre 2026, 15:00 locali. */
 const NOW = new Date(2026, 11, 18, 15, 0, 0);
@@ -186,5 +193,148 @@ describe("stati di pagina (§24)", () => {
     expect(centerBodyState({ hasData: false, isError: true, query: "", rowCount: 0 })).toBe("error");
     expect(centerBodyState({ hasData: true, isError: false, query: "", rowCount: 0 })).toBe("empty");
     expect(centerBodyState({ hasData: true, isError: false, query: "x", rowCount: 0 })).toBe("search_empty");
+  });
+});
+
+describe("DAS-REV-39 §10: righe del Centro per stato (screen 01)", () => {
+  /* 22 settembre 2026, 15:45 in Italia (CEST = UTC+2): il clock della tavola 1. */
+  const MEETING_NOW = new Date("2026-09-22T13:45:00Z");
+  const row = (patch: Partial<SocietyCommunicationRow>): SocietyCommunicationRow => ({
+    audienceLabel: null,
+    communicationId: "c1",
+    failed: false,
+    publishedAt: null,
+    recipientCount: null,
+    scheduledAt: null,
+    scheduledTimezone: null,
+    sortAt: "2026-09-22T13:42:00Z",
+    status: "draft",
+    title: "",
+    updatedAt: "2026-09-22T13:42:00Z",
+    ...patch,
+  });
+
+  it("programmata: audience, «N destinatari attuali» e «Domani, 09:00» nel fuso dichiarato", () => {
+    const lines = centerRowLines(
+      row({
+        audienceLabel: "Staff tecnico",
+        recipientCount: 8,
+        scheduledAt: "2026-09-23T07:00:00Z",
+        scheduledTimezone: "Europe/Rome",
+        status: "scheduled",
+        title: "Riunione staff tecnico",
+      }),
+      MEETING_NOW,
+    );
+
+    expect(lines.title).toBe("Riunione staff tecnico");
+    expect(lines.meta).toBe("Staff tecnico · 8 destinatari attuali");
+    expect(lines.status).toBe("Programmata · Domani, 09:00");
+    expect(lines.failed).toBe(false);
+    expect(lines.accessibilityLabel).toBe(
+      "Riunione staff tecnico. Staff tecnico · 8 destinatari attuali. Programmata domani alle 09:00",
+    );
+  });
+
+  it("il giorno relativo segue il fuso dichiarato, non quello del telefono", () => {
+    /* 22:30 UTC del 22 settembre sono già le 00:30 del 23 a Roma (CEST): «Domani», anche per un telefono in un altro fuso. */
+    const lines = centerRowLines(
+      row({ scheduledAt: "2026-09-22T22:30:00Z", scheduledTimezone: "Europe/Rome", status: "scheduled", title: "Notte" }),
+      MEETING_NOW,
+    );
+
+    expect(lines.status).toBe("Programmata · Domani, 00:30");
+  });
+
+  it("conteggio non disponibile: la riga non inventa uno zero", () => {
+    const lines = centerRowLines(
+      row({ audienceLabel: "Staff tecnico", recipientCount: null, scheduledAt: "2026-09-23T07:00:00Z", scheduledTimezone: "Europe/Rome", status: "scheduled", title: "R" }),
+      MEETING_NOW,
+    );
+
+    expect(lines.meta).toBe("Staff tecnico");
+    expect(centerRowLines(row({ status: "draft", title: "x" }), MEETING_NOW).meta).toBeNull();
+  });
+
+  it("invio non effettuato: icona/testo dedicati, non una pubblicazione, resta programmata", () => {
+    const lines = centerRowLines(
+      row({ failed: true, scheduledAt: "2026-09-22T07:00:00Z", scheduledTimezone: "Europe/Rome", status: "scheduled", title: "Riunione" }),
+      MEETING_NOW,
+    );
+
+    expect(lines.failed).toBe(true);
+    expect(lines.status).toBe("Invio non effettuato · Oggi, 09:00");
+    expect(lines.accessibilityLabel).toContain("Previsto oggi alle 09:00");
+    expect(lines.status).not.toMatch(/Inviata/);
+  });
+
+  it("bozza senza titolo: fallback sobrio, ultima modifica", () => {
+    const now = new Date(2026, 8, 22, 15, 45);
+    const lines = centerRowLines(row({ title: "  ", updatedAt: new Date(2026, 8, 22, 15, 42).toISOString() }), now);
+
+    expect(lines.title).toBe("Bozza senza titolo");
+    expect(lines.status).toBe("Bozza · Aggiornata alle 15:42");
+    expect(lines.failed).toBe(false);
+  });
+
+  it("inviata: destinatari storici e published_at", () => {
+    const now = new Date(2026, 8, 22, 15, 45);
+    const lines = centerRowLines(
+      row({
+        audienceLabel: "Prima squadra + 2 persone",
+        publishedAt: new Date(2026, 8, 22, 15, 0).toISOString(),
+        recipientCount: 26,
+        status: "sent",
+        title: "Convocazione allenamento",
+      }),
+      now,
+    );
+
+    expect(lines.meta).toBe("Prima squadra + 2 persone · 26 destinatari");
+    expect(lines.status).toBe("Inviata oggi alle 15:00");
+  });
+
+  it("ultima modifica: oggi, ieri, data", () => {
+    const now = new Date(2026, 8, 22, 15, 45);
+
+    expect(formatUpdatedLabel(new Date(2026, 8, 21, 18, 10).toISOString(), now)).toBe("Aggiornata ieri alle 18:10");
+    expect(formatUpdatedLabel(new Date(2026, 7, 12, 9, 0).toISOString(), now)).toBe("Aggiornata il 12 ago");
+  });
+});
+
+describe("DAS-REV-39 §10: tab, filtri e cursore", () => {
+  it("Bozze e Programmate solo con can_draft; mai tab «Fallite»", () => {
+    expect(centerTabs(true).map((tab) => tab.value)).toEqual(["all", "draft", "scheduled", "sent"]);
+    expect(centerTabs(true).map((tab) => tab.label)).toEqual(["Tutte", "Bozze", "Programmate", "Inviate"]);
+    expect(centerTabs(false).map((tab) => tab.value)).toEqual(["all", "sent"]);
+  });
+
+  it("un filtro non più ammesso torna a Tutte; con can_draft ignoto non si cambia nulla", () => {
+    expect(effectiveCenterFilter("draft", false)).toBe("all");
+    expect(effectiveCenterFilter("scheduled", false)).toBe("all");
+    expect(effectiveCenterFilter("draft", true)).toBe("draft");
+    expect(effectiveCenterFilter("draft", null)).toBe("draft");
+    expect(effectiveCenterFilter("sent", false)).toBe("sent");
+  });
+
+  it("vuoti per filtro", () => {
+    expect(centerEmptyCopy("all").title).toBe("Nessuna comunicazione");
+    expect(centerEmptyCopy("draft").title).toBe("Nessuna bozza");
+    expect(centerEmptyCopy("scheduled").title).toBe("Nessuna comunicazione programmata");
+    expect(centerEmptyCopy("sent").title).toBe("Nessuna comunicazione inviata");
+  });
+
+  it("il cursore è quello del server, solo se c'è un'altra pagina", () => {
+    const base: SocietyCommunicationsPage = {
+      canDraft: true,
+      canSend: true,
+      hasMore: true,
+      items: [],
+      nextCursor: { at: "2026-09-22T10:00:00Z", id: "c9" },
+    };
+
+    expect(nextCenterCursorOf(base)).toEqual({ at: "2026-09-22T10:00:00Z", id: "c9" });
+    expect(nextCenterCursorOf({ ...base, hasMore: false })).toBeUndefined();
+    expect(nextCenterCursorOf({ ...base, nextCursor: null })).toBeUndefined();
   });
 });

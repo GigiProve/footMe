@@ -62,6 +62,12 @@ import type { CommunicationShareTarget } from "../communication-share-types";
 import { CommunicationSharePreview } from "./CommunicationSharePreview";
 
 type Props = {
+  /**
+   * DAS-REV-39 §27: la vista resta montata durante il passaggio a Modal chiuso
+   * (anche quello di «Crea post», che parte dal pannello): la lista dei
+   * destinatari si carica solo mentre il picker è davvero aperto.
+   */
+  active: boolean;
   deliveryCount: number;
   hasDelivered: boolean;
   onChangeText: (text: string) => void;
@@ -110,7 +116,7 @@ function SelectionView(props: Props) {
   // §16, §28 (QA tastiera): con il messaggio in scrittura la preview si nasconde,
   // così la lista con le selezioni resta visibile sopra campo e CTA.
   const [writing, setWriting] = useState(false);
-  const recipients = useShareRecipients({ enabled: true, profileId: props.profileId, query });
+  const recipients = useShareRecipients({ enabled: props.active, profileId: props.profileId, query });
   const selectedKeys = new Set(props.selected.map((item) => item.key));
   const isSending = props.status.kind === "sending";
   const cta = shareCta(props.status);

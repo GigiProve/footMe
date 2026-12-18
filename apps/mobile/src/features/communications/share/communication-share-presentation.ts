@@ -9,6 +9,62 @@
  */
 import type { ComposeStatus, RecipientStatus } from "../../share/share-batch";
 import { READ_SHARE_COPY } from "../communications-copy";
+import type { CommunicationShareAdminAccess } from "./communication-share-types";
+
+/* ------------------------------------------------------------------ */
+/* Pannello amministrativo (DAS-REV-39 §26, screen 14–15)              */
+/* ------------------------------------------------------------------ */
+
+/** Le quattro azioni possibili del pannello della Società proprietaria. */
+export type AdminShareAction = "copyLink" | "createPost" | "externalShare" | "sendOnProlink";
+
+export type AdminShareSection = {
+  actions: AdminShareAction[];
+  key: "external" | "prolink";
+};
+
+/**
+ * §26, tabella: cosa mostra il pannello alla Società proprietaria.
+ *
+ *  • «Su PROLINK»: «Crea post da questa comunicazione» solo con la capability Post;
+ *    «Invia su PROLINK» solo se la Communication è condivisibile;
+ *  • «Fuori da PROLINK»: «Copia link» e «Condividi tramite…» solo se condivisibile.
+ *
+ * Con `shareable=false` e capability Post resta SOLO Crea post: nessuna redistribuzione, link
+ * o sezione esterna vuota (QA-095). Una sezione senza azioni non esiste, e con nessuna
+ * azione l'elenco è vuoto: il dettaglio non mostra Condividi (§26, «niente sheet vuoto»).
+ * Il server rivalida comunque ogni azione; qui si decide solo cosa disegnare.
+ */
+export function adminShareSections(access: Pick<CommunicationShareAdminAccess, "canCreatePost" | "canShare">): AdminShareSection[] {
+  const prolink: AdminShareAction[] = [];
+  const external: AdminShareAction[] = [];
+
+  if (access.canCreatePost) {
+    prolink.push("createPost");
+  }
+
+  if (access.canShare) {
+    prolink.push("sendOnProlink");
+    external.push("copyLink", "externalShare");
+  }
+
+  const sections: AdminShareSection[] = [];
+
+  if (prolink.length > 0) {
+    sections.push({ actions: prolink, key: "prolink" });
+  }
+
+  if (external.length > 0) {
+    sections.push({ actions: external, key: "external" });
+  }
+
+  return sections;
+}
+
+/** §26: «Condividi» nel dettaglio SENT esiste solo se c'è almeno un'azione autorizzata. */
+export function hasAdminShareAction(access: Pick<CommunicationShareAdminAccess, "canCreatePost" | "canShare">): boolean {
+  return adminShareSections(access).length > 0;
+}
 
 /** §20: breve — Società e titolo più l'URL; mai corpo, allegati o destinatari. */
 export function externalShareMessage(societyName: string, title: string, url: string): string {

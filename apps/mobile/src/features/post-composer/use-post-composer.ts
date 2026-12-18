@@ -46,6 +46,14 @@
  *  • niente recovery locale (la bozza server la sostituisce, e quella locale del
  *    Post normale non si tocca) né anteprima link (§97).
  *
+ * DAS-REV-39 §27 (Crea post da questa comunicazione) nello STESSO hook: `mode=communication`
+ * carica il testo dal server (`fetch_communication_post_prefill`, mai dall'URL), lo mette nel
+ * body e BLOCCA l'identità sulla Società proprietaria (nessun fallback di sessione, nessun
+ * selector). Se la capability Post manca il composer non si apre. Nessun allegato, nessuna
+ * copia locale del Post normale, nessuna bozza server finché il testo resta quello
+ * precompilato; Pubblica resta l'azione esplicita. Origin client `COMMUNICATION` (solo
+ * analytics), al server `SOCIETY_PROFILE`.
+ *
  * HOM-06.2 (bozze e programmazione, §81–§136, §147, §163–§167, §203–§211) nello
  * stesso hook, senza un secondo composer (§83):
  *  • autosave su `save_content_draft` (`useAutosave`) dal primo contenuto
@@ -96,11 +104,15 @@ import {
 } from "../repost/repost-presentation";
 import { fetchRepostState } from "../repost/repost-service";
 import type { RepostContentRef, SimpleRepostFailure } from "../repost/repost-types";
+import { fetchCommunicationPostPrefill, composePostBodyFromCommunication } from "../communications/share/communication-post-handoff";
+import { toCommunicationsError } from "../communications/communications-service";
 import { domainOf, trackComposer, type PublishProps } from "./composer-analytics";
 import { applyEditToCaches, applyPublishToCaches, editPatchFromState } from "./composer-cache";
 import { composerKeys } from "./composer-keys";
 import { createMediaUploader, pickComposerMedia } from "./composer-media";
 import {
+  communicationEntryFailure,
+  communicationIdentity,
   defaultIdentity,
   firstEligibleUrl,
   hasFailedMedia,
@@ -110,6 +122,7 @@ import {
   isDirty,
   isEditingScheduled,
   isEmpty,
+  isUntouchedCommunicationPrefill,
   linkFetchTarget,
   mentionQueryAt,
   remainingMediaSlots,
@@ -174,11 +187,17 @@ export type ComposerSourceParams = {
   draftRef?: ContentRef | null;
   /** HOM-10 §14, §16: l'originale da ripostare (`mode=repost`). Assente = composer Post normale. */
   reference?: RepostContentRef | null;
+  /**
+   * DAS-REV-39 §27: la Communication da cui nasce il Post (`mode=communication`). Il testo si
+   * legge dal server a ogni apertura; l'identità è la Società proprietaria e non si cambia.
+   */
+  communication?: { clubId: string; communicationId: string } | null;
 };
 
 export type ComposerSource =
   | { status: "loading" }
-  | { status: "error"; code: ComposerSubmitErrorKind; retry: () => void }
+  /** `message` sostituisce la copy standard del `code` quando il motivo è proprio dell'ingresso (§27). */
+  | { status: "error"; code: ComposerSubmitErrorKind; message?: string; retry: () => void }
   | { status: "ready"; initialState: ComposerState };
 
 /** `content_not_found` non migliora al secondo tentativo: niente attesa inutile (§259). */
@@ -197,7 +216,9 @@ export function usePostComposerSource(params: ComposerSourceParams): ComposerSou
   // Quella del salvataggio bozza è un'altra operazione (§117): chiave propria per sessione.
   const [draftOperationKey] = useState(newComposerOperationKey);
   const { edit, identityHint, origin, userId } = params;
-  const draftRef = edit ? null : (params.draftRef ?? null);
+  // DAS-REV-39 §27: l'ingresso da Communication è esclusivo (niente bozza riaperta, niente Repost).
+  const communication = edit ? null : (params.communication ?? null);
+  const draftRef = edit || communication ? null : (params.draftRef ?? null);
 
   const context = useQuery({
     enabled: userId.length > 0,
@@ -228,7 +249,7 @@ export function usePostComposerSource(params: ComposerSourceParams): ComposerSou
 
   // HOM-10 §14, §139–§141: l'originale viene dal link d'ingresso o dalla bozza riaperta.
   const draftReference = draftRef ? (draftQuery.data?.reference ?? null) : null;
-  const repostRef: RepostContentRef | null = edit
+  const repostRef: RepostContentRef | null = edit || communication
     ? null
     : (params.reference ??
       (draftReference ? { contentId: draftReference.contentId, contentType: draftReference.contentType } : null));
@@ -245,15 +266,40 @@ export function usePostComposerSource(params: ComposerSourceParams): ComposerSou
     staleTime: 0,
   });
 
+  // DAS-REV-39 §27: il prefill si rilegge a ogni apertura (il server rivalida accesso e capability Post).
+  const communicationQuery = useQuery({
+    enabled: userId.length > 0 && communication !== null,
+    gcTime: 0,
+    queryFn: () => fetchCommunicationPostPrefill(communication as { clubId: string; communicationId: string }),
+    queryKey: communication
+      ? composerKeys.communicationPrefill(userId, communication.clubId, communication.communicationId)
+      : [...composerKeys.all, "communication-prefill", "none"],
+    // Inesistente, eliminata o non autorizzata non migliorano al secondo tentativo.
+    retry: (count, error) => count < 1 && !toCommunicationsError(error).isAccessDenied,
+    staleTime: 0,
+  });
+
+  const communicationFailure = communication && communicationQuery.error ? communicationQuery.error : null;
   const failure =
-    (edit ? editQuery.error : null) ?? (draftRef ? draftQuery.error : null) ?? context.error ?? repostQuery.error;
+    (edit ? editQuery.error : null) ??
+    (draftRef ? draftQuery.error : null) ??
+    communicationFailure ??
+    context.error ??
+    repostQuery.error;
 
   if (failure) {
+    const entry = failure === communicationFailure ? communicationEntryFailure(toCommunicationsError(failure).code) : null;
+
     return {
       code:
-        failure instanceof PublishingRequestError ? failure.parsed.kind : parseComposerError(failure, edit ? "edit" : "publish"),
+        entry?.code ??
+        (failure instanceof PublishingRequestError ? failure.parsed.kind : parseComposerError(failure, edit ? "edit" : "publish")),
+      message: entry?.message ?? undefined,
       retry: () => {
         void context.refetch();
+        if (communication) {
+          void communicationQuery.refetch();
+        }
         if (edit) {
           void editQuery.refetch();
         }
@@ -272,9 +318,47 @@ export function usePostComposerSource(params: ComposerSourceParams): ComposerSou
     !context.data ||
     (edit && !editQuery.data) ||
     (draftRef && !draftQuery.data) ||
+    (communication && !communicationQuery.data) ||
     (repostRef && !repostQuery.data)
   ) {
     return { status: "loading" };
+  }
+
+  // DAS-REV-39 §27: stesso composer, aperto sul testo della Communication e con la Società bloccata.
+  if (communication && communicationQuery.data) {
+    const prefill = communicationQuery.data;
+    const identity = communicationIdentity(context.data.identities, prefill.societyId);
+
+    // Capability Post persa (o Società non in elenco): il testo riservato non si mostra e non passa ad altra identità.
+    if (!identity) {
+      return {
+        code: "post_permission_denied",
+        retry: () => {
+          void context.refetch();
+          void communicationQuery.refetch();
+        },
+        status: "error",
+      };
+    }
+
+    return {
+      initialState: createComposerState({
+        communication: {
+          clubId: communication.clubId,
+          communicationId: communication.communicationId,
+          prefilledBody: composePostBodyFromCommunication(prefill, context.data.limits.maxBodyLength),
+        },
+        draftOperationKey,
+        identities: context.data.identities,
+        identity,
+        limits: context.data.limits,
+        operationKey,
+        // Al server SOCIETY_PROFILE (già accettato); `COMMUNICATION` è solo analytics (decisione 9).
+        origin: "SOCIETY_PROFILE",
+        schedule: context.data.schedule,
+      }),
+      status: "ready",
+    };
   }
 
   // HOM-10 §16: stesso editor, aperto sull'originale. La lista di «Reposta come» è quella del server
@@ -367,7 +451,8 @@ function publishProps(state: ComposerState): PublishProps {
     identityType: state.identity?.type ?? "person",
     mediaCount: state.media.length,
     mentionCount: state.mentions.length,
-    origin: state.origin,
+    // DAS-REV-39 §27: analytics distingue il Post nato da una Communication; il server riceve `state.origin`.
+    origin: state.communication ? "COMMUNICATION" : state.origin,
     tagCount: state.tagged.length,
   };
 }
@@ -433,6 +518,8 @@ export function usePostComposer({
   const state = useSyncExternalStore(store.subscribe, store.getState);
   // HOM-10 §16: stessa sessione, stessa modalità. La reference non cambia mai (§47), quindi vale per tutta la vita dell'hook.
   const isRepost = isRepostComposer(initialState);
+  // DAS-REV-39 §27: il Post nato da una Communication non possiede la copia locale del Post normale (come il Repost).
+  const ownsRecovery = !isRepost && initialState.communication === null;
   // §234: la chiave del Simple Repost è dell'azione, non di `operationKey` (che è del `submit_content`):
   // doppio tap e retry la riusano, e un invio con testo successivo non la sovrascrive.
   const [simpleRepostKey] = useState(newComposerOperationKey);
@@ -460,7 +547,11 @@ export function usePostComposer({
     // HOM-10 §137, §338: nel Repost «significativo» è la regola del §62 (invisibili e token `@`/`https://` soli
     // inclusi), la stessa che decide Simple Repost vs Post: un body che la UI tratta da vuoto non crea bozze.
     significant:
-      autosaveEnabled && (isRepost ? isSignificantRepostBody(state.body, state.mentions) : hasSavableContent(state)),
+      autosaveEnabled &&
+      (isRepost
+        ? isSignificantRepostBody(state.body, state.mentions)
+        : // DAS-REV-39 §27: il testo precompilato intatto non crea una bozza sul server.
+          hasSavableContent(state) && !isUntouchedCommunicationPrefill(state)),
     snapshot: null,
     userId,
   });
@@ -547,12 +638,17 @@ export function usePostComposer({
       return;
     }
 
-    trackComposer({ identityType: opened.identity?.type ?? null, name: "composer_open", origin: opened.origin });
+    trackComposer({
+      identityType: opened.identity?.type ?? null,
+      name: "composer_open",
+      // DAS-REV-39 §27, decisione 9: `COMMUNICATION` è solo analytics; al server resta SOCIETY_PROFILE.
+      origin: opened.communication ? "COMMUNICATION" : opened.origin,
+    });
   }, [store]);
 
   useEffect(() => {
-    // HOM-10: il composer Repost non ripristina la copia locale (è del Post normale) e non la scrive.
-    if (store.getState().mode.kind !== "create" || isRepost) {
+    // HOM-10 / DAS-REV-39 §27: il composer Repost e quello da Communication non ripristinano la copia locale (è del Post normale) e non la scrivono.
+    if (store.getState().mode.kind !== "create" || !ownsRecovery) {
       return;
     }
 
@@ -579,7 +675,7 @@ export function usePostComposer({
     return () => {
       cancelled = true;
     };
-  }, [isRepost, store, userId]);
+  }, [ownsRecovery, store, userId]);
 
   // La bozza server (ref + versione) viaggia nello snapshot: è l'unica copia locale (§125). Un programmato non ne ha (§167).
   const savedRef = autosave.ref;
@@ -996,7 +1092,7 @@ export function usePostComposer({
     }
 
     // HOM-10: il composer Repost non ha una copia locale; quella che c'è è del Post normale e non si tocca.
-    if (!isEditingScheduled(store.getState()) && !isRepost) {
+    if (!isEditingScheduled(store.getState()) && ownsRecovery) {
       void clearRecovery(userId);
     }
 
@@ -1078,7 +1174,7 @@ export function usePostComposer({
 
     if (saved && !hasUploadsInFlight(media) && !hasFailedMedia(media)) {
       recoveryRef.current.off = true;
-      if (!isRepost) {
+      if (ownsRecovery) {
         await clearRecovery(userId);
       }
     }
@@ -1179,7 +1275,7 @@ export function usePostComposer({
       });
 
       recoveryRef.current.off = true;
-      if (!isRepost) {
+      if (ownsRecovery) {
         void clearRecovery(userId);
       }
       await autosaveRef.current.stop();

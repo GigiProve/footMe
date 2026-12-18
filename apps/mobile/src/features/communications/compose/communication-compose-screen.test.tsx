@@ -68,7 +68,9 @@ vi.mock("./communication-file-picker", () => picker);
 const BODY =
   "L’allenamento di domani è anticipato alle ore 17:30. Il ritrovo è previsto alle 17:00 presso il centro sportivo.";
 
+/* DAS-REV-39 decisione 3: senza `can_draft` il composer è quello della 37, ESATTAMENTE (qui sotto, invariato). */
 const CONTEXT: CommunicationComposeContext = {
+  canDraft: false,
   canWholeSociety: true,
   limits: {
     attachmentMax: 10,
@@ -77,12 +79,14 @@ const CONTEXT: CommunicationComposeContext = {
     bodyMax: 5000,
     titleMax: 140,
   },
+  schedulePolicy: { maxHorizonDays: 365, minLeadMinutes: 5 },
   society: { id: "club-1", isVerified: true, logoUrl: null, name: "AC Como" },
   teams: [
     { peopleCount: 24, teamId: "prima", teamName: "Prima squadra" },
     { peopleCount: 27, teamId: "primavera", teamName: "Primavera" },
     { peopleCount: 22, teamId: "juniores", teamName: "Juniores" },
   ],
+  timezone: "Europe/Rome",
 };
 
 const person = (profileId: string, fullName: string, roleLabel: string, teamLabel: string | null = null): ComposePerson => ({

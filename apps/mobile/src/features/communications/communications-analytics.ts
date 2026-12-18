@@ -89,6 +89,50 @@ export function trackCommunicationSendFailed(source: "dashboard" | "messages", c
   trackEvent("communication_send_failed", { category, source });
 }
 
+// ── DAS-REV-39 §30 ─────────────────────────────────────────────────────────
+// Lifecycle: solo fatti (mai titolo, corpo, destinatari, allegati, messaggio).
+
+export function trackCommunicationDraftCreated(source: "dashboard" | "messages"): void {
+  trackEvent("communication_draft_created", { source });
+}
+
+/** `outcome`: l'esito di un salvataggio, non il suo contenuto. */
+export function trackCommunicationDraftAutosaved(outcome: "saved" | "conflict" | "error" | "offline"): void {
+  trackEvent("communication_draft_autosaved", { outcome });
+}
+
+export function trackCommunicationDraftResumed(status: "draft" | "scheduled"): void {
+  trackEvent("communication_draft_resumed", { status });
+}
+
+export function trackCommunicationScheduleOpened(reschedule: boolean): void {
+  trackEvent("communication_schedule_opened", { reschedule });
+}
+
+export function trackCommunicationScheduled(input: { ambiguous: boolean; reschedule: boolean }): void {
+  trackEvent(input.reschedule ? "communication_rescheduled" : "communication_scheduled", { ambiguous: input.ambiguous });
+}
+
+export function trackCommunicationScheduleFailed(reason: string): void {
+  trackEvent("communication_schedule_rejected", { reason });
+}
+
+export function trackCommunicationReturnedToDraft(): void {
+  trackEvent("communication_returned_to_draft", {});
+}
+
+export function trackCommunicationSendNow(outcome: "started" | "sent" | "failed" | "audience_changed"): void {
+  trackEvent("communication_send_now", { outcome });
+}
+
+export function trackCommunicationPresendDeleted(status: "draft" | "scheduled"): void {
+  trackEvent("communication_presend_deleted", { status });
+}
+
+export function trackCommunicationDuplicated(): void {
+  trackEvent("communication_duplicated", {});
+}
+
 // ── DAS-REV-38 §29 ─────────────────────────────────────────────────────────
 // Solo fatti tecnici: mai nomi, corpo, testo facoltativo, ricerche, token o
 // URL. Nessun open rate, share count o visita pubblica esposti in Dashboard:
