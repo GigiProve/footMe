@@ -12,6 +12,13 @@
  * destinatario (§17, QA-028); non c'è un ripiego silenzioso sul dettaglio
  * personale quando l'accesso amministrativo manca (§10). Focalizzato, senza
  * bottom navigation (screen 04).
+ *
+ * DAS-REV-37 §5, §22: è anche l'esito di un invio (`?sent=1`, screen 07).
+ * Il composer si è sostituito con questa pagina, quindi il back torna
+ * all'origine (Centro o Messaggi) senza un riepilogo capace di reinviare.
+ * Se dopo il commit l'accesso amministrativo manca, la pagina dice che
+ * l'invio è avvenuto — mai un invio fallito — e non apre la copia personale,
+ * che segnerebbe una lettura involontaria.
  */
 import { useCallback, useEffect, useRef } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
@@ -81,8 +88,10 @@ export function SocietyCommunicationDetailScreen({ communicationId }: Props) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
-  const { clubId: rawClubId } = useLocalSearchParams<{ clubId?: string }>();
-  const clubId = typeof rawClubId === "string" ? rawClubId : "";
+  const params = useLocalSearchParams<{ clubId?: string; origin?: string; sent?: string }>();
+  const clubId = typeof params.clubId === "string" ? params.clubId : "";
+  const fromMessages = params.origin === "messages";
+  const justSent = params.sent === "1";
   const { profile } = useSession();
   const actorId = profile?.id ?? "";
 
@@ -138,7 +147,7 @@ export function SocietyCommunicationDetailScreen({ communicationId }: Props) {
       router.back();
       return;
     }
-    router.replace(COMMUNICATIONS_HREFS.center() as never);
+    router.replace((fromMessages ? COMMUNICATIONS_HREFS.messages() : COMMUNICATIONS_HREFS.center()) as never);
   };
 
   const summaries = data
@@ -186,14 +195,14 @@ export function SocietyCommunicationDetailScreen({ communicationId }: Props) {
       {denied ? (
         <View style={styles.state} testID="society-communication-unavailable">
           <AppText color="neutral" style={styles.centered} variant="titleMd">
-            {COMMUNICATIONS_COPY.unavailableTitle}
+            {justSent ? COMMUNICATIONS_COPY.sentToast : COMMUNICATIONS_COPY.unavailableTitle}
           </AppText>
           <AppText color="neutralMuted" style={styles.centered} variant="bodySm">
-            {COMMUNICATIONS_COPY.centerNotAuthorizedBody}
+            {justSent ? COMMUNICATIONS_COPY.sentNoAccessBody : COMMUNICATIONS_COPY.centerNotAuthorizedBody}
           </AppText>
           <Button
-            label={COMMUNICATIONS_COPY.backToDashboard}
-            onPress={() => router.replace("/(tabs)/dashboard" as never)}
+            label={fromMessages ? COMMUNICATIONS_COPY.backToMessagesCta : COMMUNICATIONS_COPY.backToDashboard}
+            onPress={() => router.replace((fromMessages ? COMMUNICATIONS_HREFS.messages() : "/(tabs)/dashboard") as never)}
             style={styles.stateAction}
             variant="secondary"
           />

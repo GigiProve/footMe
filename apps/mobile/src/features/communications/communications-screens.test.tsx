@@ -345,7 +345,7 @@ describe("Dettaglio destinatario (screen 02, 08)", () => {
 });
 
 describe("Centro della Società (screen 03)", () => {
-  it("righe con audience e destinatari, nessun Crea e nessun unread", async () => {
+  it("righe con audience e destinatari; senza capability di invio nessun Crea; nessun unread", async () => {
     const tree = await render(<SocietyCommunicationsCenterScreen />);
     const all = texts(tree);
 
@@ -378,6 +378,55 @@ describe("Centro della Società (screen 03)", () => {
   });
 });
 
+describe("DAS-REV-37: Crea comunicazione e ritorno dall'invio (§5, §22)", () => {
+  it("Centro: la CTA c'è solo se il server dice che l'actor può inviare, e apre il composer della Società", async () => {
+    serviceMocks.fetchSocietyCommunicationsPage.mockResolvedValue({ ...page<SocietyCommunicationRow>([]), canSend: false });
+    const without = await render(<SocietyCommunicationsCenterScreen />);
+    expect(texts(without)).not.toContain("Crea comunicazione");
+    expect(texts(without).some((text) => /Crea comunicazione/.test(text))).toBe(false);
+
+    serviceMocks.fetchSocietyCommunicationsPage.mockResolvedValue({
+      ...page<SocietyCommunicationRow>([
+        { audienceLabel: "Prima squadra", communicationId: "c1", publishedAt: new Date().toISOString(), recipientCount: 26, title: "Convocazione allenamento" },
+      ]),
+      canSend: true,
+    });
+    const withSend = await render(<SocietyCommunicationsCenterScreen />);
+    expect(texts(withSend)).toContain("+ Crea comunicazione");
+    const [cta] = withSend.root.findAll((node) => node.props?.testID === "society-communications-create" && node.props.onPress);
+    await act(async () => cta.props.onPress());
+    expect(routerMocks.push).toHaveBeenCalledWith("/communication-compose?origin=dashboard&clubId=club-1");
+  });
+
+  it("07: dettaglio dopo l'invio — 0 di 26, nessuna lettura personale", async () => {
+    routerMocks.params = { clubId: "club-1", origin: "dashboard", sent: "1" };
+    serviceMocks.fetchSocietyCommunication.mockResolvedValue(adminDetail({ audienceLabel: "Prima squadra + 2 persone", readCount: 0 }));
+    const tree = await render(<SocietyCommunicationDetailScreen communicationId="c1" />);
+
+    expect(texts(tree)).toEqual(expect.arrayContaining(["Prima squadra + 2 persone", "26 persone", "0 di 26", "Non consentita"]));
+    expect(serviceMocks.markMyCommunicationRead).not.toHaveBeenCalled();
+  });
+
+  it("accesso admin perso dopo il commit: «inviata», mai «fallita», ritorno all'origine Messaggi (QA-010)", async () => {
+    routerMocks.params = { clubId: "club-1", origin: "messages", sent: "1" };
+    routerMocks.canGoBack.mockReturnValue(false);
+    serviceMocks.fetchSocietyCommunication.mockRejectedValue(new CommunicationsError("UNAVAILABLE"));
+    const tree = await render(<SocietyCommunicationDetailScreen communicationId="c1" />);
+
+    expect(texts(tree)).toEqual(expect.arrayContaining([
+      "Comunicazione inviata",
+      "La comunicazione è stata inviata. Non hai più accesso al suo dettaglio amministrativo.",
+      "Torna ai Messaggi",
+    ]));
+    expect(texts(tree).some((text) => /non è stato possibile inviare/i.test(text))).toBe(false);
+    expect(serviceMocks.fetchMyCommunication).not.toHaveBeenCalled();
+    const [back] = tree.root.findAll((node) => node.props?.testID === "society-communication-back" && node.props.onPress);
+    await act(async () => back.props.onPress());
+    expect(routerMocks.replace).toHaveBeenCalledWith("/(tabs)/messages");
+    routerMocks.canGoBack.mockReturnValue(true);
+  });
+});
+
 describe("Dettaglio amministrativo (screen 04)", () => {
   it("Destinatari, Letture 19 di 26, Condivisione; nessun chevron; nessuna lettura personale", async () => {
     routerMocks.params = { clubId: "club-1" };
@@ -391,7 +440,7 @@ describe("Dettaglio amministrativo (screen 04)", () => {
       "26 persone",
       "Letture",
       "19 di 26",
-      "Condivisione",
+      "Condivisione esterna",
       "Non consentita",
       "Contenuto",
       BODY,

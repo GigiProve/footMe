@@ -100,13 +100,15 @@ type FooterProps = {
   /** Contatore a sinistra (step 2): annunciato come regione live. */
   counter?: string;
   disabled?: boolean;
+  /** Perché la CTA non è disponibile, per il lettore di schermo (DAS-REV-37 §25). */
+  hint?: string;
   label: string;
   loading?: boolean;
   onPress: () => void;
   testID?: string;
 };
 
-export function GroupComposeFooter({ counter, disabled = false, label, loading = false, onPress, testID }: FooterProps) {
+export function GroupComposeFooter({ counter, disabled = false, hint, label, loading = false, onPress, testID }: FooterProps) {
   const insets = useSafeAreaInsets();
 
   return (
@@ -123,11 +125,27 @@ export function GroupComposeFooter({ counter, disabled = false, label, loading =
             {counter}
           </AppText>
           <View style={styles.action}>
-            <Button disabled={disabled} fullWidth label={label} loading={loading} onPress={onPress} testID={testID} />
+            <Button
+              accessibilityHint={hint}
+              disabled={disabled}
+              fullWidth
+              label={label}
+              loading={loading}
+              onPress={onPress}
+              testID={testID}
+            />
           </View>
         </View>
       ) : (
-        <Button disabled={disabled} fullWidth label={label} loading={loading} onPress={onPress} testID={testID} />
+        <Button
+          accessibilityHint={hint}
+          disabled={disabled}
+          fullWidth
+          label={label}
+          loading={loading}
+          onPress={onPress}
+          testID={testID}
+        />
       )}
     </View>
   );

@@ -106,7 +106,7 @@ Il messaggio di commit usa il codice task: `DAS-REV-25 - Shortlist Position: agg
 | DAS-REV-26..27 | **Shortlist**: aggiunta dal profilo, liste personalizzate + QA |
 | DAS-REV-28..31 | **Eventi**: centro e creazione, landing e iscrizione, inviti e partecipanti, profili/shortlist/lifecycle + QA |
 | DAS-REV-32..35 | **Gruppi**: centro e creazione, gestione e lifecycle, integrazione Messaging/Push, UI premium + QA |
-| DAS-REV-36..39 | **Comunicazioni**: core/inbox/centro (**36 in codice**, 2026-12-18), composer e invio, lettura e condivisione, lifecycle e scheduling + QA |
+| DAS-REV-36..39 | **Comunicazioni**: core/inbox/centro (**36 in codice**, 2026-12-18), composer e invio (**37 in codice**, 2026-12-18), lettura e condivisione, lifecycle e scheduling + QA |
 | DAS-HOLD-01 (5 blocchi) | **Store** — sospeso |
 | DAS-REV-40 | Integrazione, migrazione e release QA |
 

@@ -19,7 +19,10 @@ import { AppText, Button, EmptyState, HeaderBell, ScreenHeader } from "../../../
 import { GROUPS_QK } from "../../dashboard/groups/groups-keys";
 import { GROUPS_HREFS } from "../../dashboard/groups/groups-routes";
 import { fetchGroupCreateContexts } from "../../dashboard/groups/groups-service";
-import { COMMUNICATIONS_COPY } from "../../communications/communications-copy";
+import { COMMUNICATIONS_COPY, COMPOSE_COPY } from "../../communications/communications-copy";
+import { COMMUNICATIONS_QK } from "../../communications/communications-keys";
+import { COMMUNICATIONS_HREFS } from "../../communications/communications-routes";
+import { fetchCommunicationPublisherSocieties } from "../../communications/communications-service";
 import { tabCounterValue } from "../../communications/communications-presentation";
 import type { CommunicationFilter } from "../../communications/communications-types";
 import { CommunicationsInboxPane } from "../../communications/components/CommunicationsInboxPane";
@@ -77,6 +80,14 @@ export function MessagesInboxScreen() {
     enabled: !!profileId,
     queryFn: fetchGroupCreateContexts,
     queryKey: GROUPS_QK.contexts(profileId),
+  });
+
+  // DAS-REV-37 §5: compose della tab Comunicazioni solo con almeno una
+  // Società in cui l'actor può inviare. Finché carica o se fallisce, assente.
+  const publishersQuery = useQuery({
+    enabled: !!profileId,
+    queryFn: fetchCommunicationPublisherSocieties,
+    queryKey: COMMUNICATIONS_QK.publishers(profileId),
   });
 
   const conversationsQuery = useQuery({
@@ -181,6 +192,15 @@ export function MessagesInboxScreen() {
     router.push("/search/profiles");
   }
 
+  const publishers = publishersQuery.data ?? [];
+
+  function handleCreateCommunication() {
+    // Una sola Società: preselezionata. Più Società: selector preliminare (§6).
+    const clubId = publishers.length === 1 ? publishers[0].clubId : null;
+
+    router.push(COMMUNICATIONS_HREFS.compose("messages", clubId) as never);
+  }
+
   function handleCreateGroup() {
     // Una sola Società: impostata direttamente. Più Società: il wizard apre il
     // selector «Crea gruppo per».
@@ -203,8 +223,20 @@ export function MessagesInboxScreen() {
             <View style={styles.headerActions}>
               <HeaderBell count={unreadCount} onPress={() => router.push("/notifications")} />
               {/* DAS-REV-36 §12: compose e ⋯ seguono l'azione reale della tab.
-                  In Comunicazioni non c'è un composer (DAS-REV-37) né un
-                  «Segna tutto come letto» (§17): nessun controllo. */}
+                  DAS-REV-37 §5: in Comunicazioni una sola affordance compatta,
+                  «Crea comunicazione», solo per chi può inviare; nessun
+                  «Segna tutto come letto» (36 §17). */}
+              {activeTab === "comunicazioni" && publishers.length > 0 ? (
+                <Pressable
+                  accessibilityLabel={COMPOSE_COPY.createCommunication}
+                  accessibilityRole="button"
+                  onPress={handleCreateCommunication}
+                  style={styles.actionsButton}
+                  testID="inbox-create-communication"
+                >
+                  <Ionicons color={colors.textNeutralMuted} name="create-outline" size={20} />
+                </Pressable>
+              ) : null}
               {activeTab === "chat" ? (
               <>
               <Pressable

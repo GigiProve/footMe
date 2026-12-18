@@ -294,6 +294,11 @@ export const AccessibilityInfo = {
   isReduceMotionEnabled: () => Promise.resolve(false),
 };
 
+/** I wizard (DAS-REV-32, DAS-REV-37) intercettano il back Android tra gli step. */
+export const BackHandler = {
+  addEventListener: () => ({ remove: () => {} }),
+};
+
 export const LayoutAnimation = {
   Presets: { easeInEaseOut: {} },
   configureNext: () => {},

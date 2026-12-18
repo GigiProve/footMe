@@ -88,6 +88,11 @@ export type CommunicationsPage<T> = {
   items: T[];
 };
 
+/** DAS-REV-37 §5: il Centro sa dal server se l'actor può creare. */
+export type SocietyCommunicationsPage = CommunicationsPage<SocietyCommunicationRow> & {
+  canSend: boolean;
+};
+
 /** Cursore keyset (published_at, id) DESC (§22). */
 export type CommunicationCursor = {
   beforeId: string;
@@ -95,3 +100,106 @@ export type CommunicationCursor = {
 };
 
 export type CommunicationFilter = "all" | "unread";
+
+// ── DAS-REV-37: composer e invio immediato ──────────────────────────────────
+
+/** §5: l'origine serve a navigazione e analytics, mai ad audience o permessi. */
+export type CommunicationComposeOrigin = "dashboard" | "messages";
+
+/** Società in cui l'actor può inviare (§6). Stessa forma dei contesti Gruppi. */
+export type PublisherSociety = {
+  clubId: string;
+  clubName: string;
+  isVerified: boolean;
+  logoUrl: string | null;
+};
+
+/** Limiti centrali di `communication_limits()` (§10, §11). */
+export type CommunicationLimits = {
+  attachmentMax: number;
+  attachmentMaxBytes: number;
+  attachmentMimeTypes: string[];
+  bodyMax: number;
+  titleMax: number;
+};
+
+export type ComposeTeam = {
+  /** Eleggibili correnti della squadra: informativo, mai sommato (§15). */
+  peopleCount: number;
+  teamId: string;
+  teamName: string;
+};
+
+export type CommunicationComposeContext = {
+  /** «Tutta la Società» solo con scope Society-wide (§14). */
+  canWholeSociety: boolean;
+  limits: CommunicationLimits;
+  society: CommunicationSociety;
+  teams: ComposeTeam[];
+};
+
+/** Riga di «Persone specifiche» (§15): nessun recapito. */
+export type ComposePerson = {
+  avatarUrl: string | null;
+  /** Squadra selezionata che già la include: «Già inclusa» (§14). */
+  coveredByTeamName: string | null;
+  fullName: string;
+  profileId: string;
+  roleLabel: string | null;
+  teamLabel: string | null;
+};
+
+export type ComposePeoplePage = {
+  items: ComposePerson[];
+  nextCursor: string | null;
+};
+
+/** §8: un'unica modalità effettiva alla volta. */
+export type AudienceMode = "society" | "selected";
+
+export type AudienceIntent = {
+  mode: AudienceMode;
+  personIds: string[];
+  teamIds: string[];
+};
+
+/** Preview autorevole del server (§15): count univoco, sintesi, token. */
+export type AudiencePreview = {
+  extraCount: number;
+  label: string | null;
+  recipientCount: number;
+  teamCount: number;
+  token: string;
+  unavailablePersonIds: string[];
+  unavailableTeamIds: string[];
+};
+
+/** File registrato sul server (§11): pronto per l'invio. */
+export type UploadedCommunicationAttachment = {
+  assetId: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  storagePath: string;
+};
+
+export type SendCommunicationInput = {
+  attachmentIds: string[];
+  audienceToken: string;
+  body: string;
+  clubId: string;
+  intent: AudienceIntent;
+  operationKey: string;
+  shareable: boolean;
+  source: CommunicationComposeOrigin;
+  title: string;
+};
+
+export type SendCommunicationResult =
+  | { communicationId: string; recipientCount: number; replayed: boolean; status: "sent" }
+  | { preview: AudiencePreview; status: "audience_changed" };
+
+/** getCommunicationSendResult (§21). */
+export type SendOutcomeLookup =
+  | { clubId: string; communicationId: string; status: "sent" }
+  | { status: "not_found" };

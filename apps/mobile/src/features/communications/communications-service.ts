@@ -9,7 +9,17 @@
 import { supabase } from "../../lib/supabase";
 import { classifyDashboardError } from "../dashboard/state/error-classification";
 import type {
+  AudienceIntent,
+  AudiencePreview,
   CommunicationAttachment,
+  CommunicationComposeContext,
+  CommunicationLimits,
+  ComposePeoplePage,
+  PublisherSociety,
+  SendCommunicationInput,
+  SendCommunicationResult,
+  SendOutcomeLookup,
+  UploadedCommunicationAttachment,
   CommunicationCursor,
   CommunicationFilter,
   CommunicationReadAck,
@@ -18,7 +28,7 @@ import type {
   MyCommunicationDetail,
   MyCommunicationRow,
   SocietyCommunicationDetail,
-  SocietyCommunicationRow,
+  SocietyCommunicationsPage,
 } from "./communications-types";
 
 export const COMMUNICATIONS_PAGE_SIZE = 20;
@@ -27,14 +37,30 @@ export const COMMUNICATIONS_PAGE_SIZE = 20;
 export const ATTACHMENT_URL_TTL_SECONDS = 60;
 export const COMMUNICATION_ATTACHMENTS_BUCKET = "communication-attachments";
 
-export type CommunicationsErrorCode = "UNAVAILABLE" | "FORBIDDEN" | "NETWORK" | "UNKNOWN";
+/**
+ * DAS-REV-37 aggiunge gli esiti controllati del composer: il server ha
+ * risposto e non ha scritto nulla, quindi non sono mai un esito incerto
+ * (§21). `detail` porta il campo o l'ID che il client conosce già.
+ */
+export type CommunicationsErrorCode =
+  | "UNAVAILABLE"
+  | "FORBIDDEN"
+  | "NETWORK"
+  | "UNKNOWN"
+  | "INVALID"
+  | "ATTACHMENT"
+  | "AUDIENCE_EMPTY"
+  | "AUDIENCE_INVALID"
+  | "OPERATION_CONFLICT";
 
 export class CommunicationsError extends Error {
   code: CommunicationsErrorCode;
+  detail: string | null;
 
-  constructor(code: CommunicationsErrorCode, message?: string) {
+  constructor(code: CommunicationsErrorCode, message?: string, detail: string | null = null) {
     super(message ?? code);
     this.code = code;
+    this.detail = detail;
     this.name = "CommunicationsError";
   }
 
@@ -60,6 +86,26 @@ export function toCommunicationsError(error: unknown): CommunicationsError {
 
   if (message.includes("COMMUNICATIONS_FORBIDDEN")) {
     return new CommunicationsError("FORBIDDEN", message);
+  }
+
+  const controlled = /(COMMUNICATION_INVALID|COMMUNICATION_ATTACHMENT_[A-Z_]+|COMMUNICATION_AUDIENCE_EMPTY|COMMUNICATION_AUDIENCE_INVALID|OPERATION_CONTENT_CHANGED)(?::([\w-]+))?/.exec(
+    message,
+  );
+
+  if (controlled) {
+    const [, tag, detail = null] = controlled;
+    const code: CommunicationsErrorCode =
+      tag === "COMMUNICATION_INVALID"
+        ? "INVALID"
+        : tag === "COMMUNICATION_AUDIENCE_EMPTY"
+          ? "AUDIENCE_EMPTY"
+          : tag === "COMMUNICATION_AUDIENCE_INVALID"
+            ? "AUDIENCE_INVALID"
+            : tag === "OPERATION_CONTENT_CHANGED"
+              ? "OPERATION_CONFLICT"
+              : "ATTACHMENT";
+
+    return new CommunicationsError(code, message, code === "ATTACHMENT" ? `${tag}:${detail ?? ""}` : detail);
   }
 
   const category = classifyDashboardError(error);
@@ -228,8 +274,8 @@ export async function fetchSocietyCommunicationsPage(input: {
   clubId: string;
   cursor: CommunicationCursor | null;
   query: string;
-}): Promise<CommunicationsPage<SocietyCommunicationRow>> {
-  const raw = await callRpc<RawPage<RawSocietyRow>>("fetch_society_communications", {
+}): Promise<SocietyCommunicationsPage> {
+  const raw = await callRpc<(RawPage<RawSocietyRow> & { can_send?: boolean }) | null>("fetch_society_communications", {
     p_before_id: input.cursor?.beforeId ?? null,
     p_before_published_at: input.cursor?.beforePublishedAt ?? null,
     p_club_id: input.clubId,
@@ -238,6 +284,7 @@ export async function fetchSocietyCommunicationsPage(input: {
   });
 
   return {
+    canSend: raw?.can_send === true,
     hasMore: raw?.has_more === true,
     items: (raw?.items ?? []).map((row) => ({
       audienceLabel: row.audience_label,
@@ -304,4 +351,310 @@ export async function createAttachmentUrl(storagePath: string): Promise<string> 
   }
 
   return data.signedUrl;
+}
+
+// ── DAS-REV-37: composer e invio immediato ──────────────────────────────────
+
+export const COMPOSE_PEOPLE_PAGE_SIZE = 30;
+
+/** Default prudenti finché il contesto non arriva: gli stessi del server. */
+export const DEFAULT_COMMUNICATION_LIMITS: CommunicationLimits = {
+  attachmentMax: 10,
+  attachmentMaxBytes: 20 * 1024 * 1024,
+  attachmentMimeTypes: ["application/pdf", "image/jpeg", "image/png", "image/webp"],
+  bodyMax: 5000,
+  titleMax: 140,
+};
+
+type Raw = Record<string, unknown>;
+
+const str = (value: unknown): string => (typeof value === "string" ? value : "");
+const strOrNull = (value: unknown): string | null => (typeof value === "string" && value ? value : null);
+const num = (value: unknown): number => {
+  const parsed = Number(value);
+
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+const ids = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+
+export function mapLimits(raw: unknown): CommunicationLimits {
+  const row = (raw ?? {}) as Raw;
+  const mimes = ids(row.attachmentMimeTypes);
+
+  return {
+    attachmentMax: num(row.attachmentMax) || DEFAULT_COMMUNICATION_LIMITS.attachmentMax,
+    attachmentMaxBytes: num(row.attachmentMaxBytes) || DEFAULT_COMMUNICATION_LIMITS.attachmentMaxBytes,
+    attachmentMimeTypes: mimes.length > 0 ? mimes : DEFAULT_COMMUNICATION_LIMITS.attachmentMimeTypes,
+    bodyMax: num(row.bodyMax) || DEFAULT_COMMUNICATION_LIMITS.bodyMax,
+    titleMax: num(row.titleMax) || DEFAULT_COMMUNICATION_LIMITS.titleMax,
+  };
+}
+
+export function mapPreview(raw: unknown): AudiencePreview {
+  const row = (raw ?? {}) as Raw;
+
+  return {
+    extraCount: num(row.extra_count),
+    label: strOrNull(row.label),
+    recipientCount: num(row.recipient_count),
+    teamCount: num(row.team_count),
+    token: str(row.token),
+    unavailablePersonIds: ids(row.unavailable_person_ids),
+    unavailableTeamIds: ids(row.unavailable_team_ids),
+  };
+}
+
+/** listCommunicationPublisherSocieties (§6). */
+export async function fetchCommunicationPublisherSocieties(): Promise<PublisherSociety[]> {
+  const rows = await callRpc<Raw[] | null>("fetch_communication_publisher_societies");
+
+  return (rows ?? []).map((row) => ({
+    clubId: str(row.club_id),
+    clubName: str(row.club_name),
+    isVerified: row.is_verified === true,
+    logoUrl: strOrNull(row.logo_url),
+  }));
+}
+
+/** getCommunicationComposerContext + listCommunicationEligibleTeams (§7, §16). */
+export async function fetchCommunicationComposeContext(clubId: string): Promise<CommunicationComposeContext> {
+  const raw = await callRpc<Raw | null>("fetch_communication_compose_context", { p_club_id: clubId });
+
+  if (!raw) {
+    throw new CommunicationsError("FORBIDDEN");
+  }
+
+  const teams = Array.isArray(raw.teams) ? (raw.teams as Raw[]) : [];
+
+  return {
+    canWholeSociety: raw.can_whole_society === true,
+    limits: mapLimits(raw.limits),
+    society: mapSociety(raw.society as RawSociety),
+    teams: teams.map((team) => ({
+      peopleCount: num(team.people_count),
+      teamId: str(team.team_id),
+      teamName: str(team.team_name),
+    })),
+  };
+}
+
+/** searchCommunicationEligiblePeople (§15). Le squadre selezionate servono solo a «Già inclusa». */
+export async function searchCommunicationPeople(input: {
+  clubId: string;
+  cursor: string | null;
+  query: string;
+  teamIds: readonly string[];
+}): Promise<ComposePeoplePage> {
+  const raw = await callRpc<Raw | null>("search_communication_people", {
+    p_club_id: input.clubId,
+    p_cursor: input.cursor,
+    p_limit: COMPOSE_PEOPLE_PAGE_SIZE,
+    p_query: input.query.trim() || null,
+    p_team_ids: [...input.teamIds],
+  });
+  const items = Array.isArray(raw?.items) ? (raw.items as Raw[]) : [];
+
+  return {
+    items: items.map((row) => ({
+      avatarUrl: strOrNull(row.avatar_url),
+      coveredByTeamName: strOrNull(row.covered_by_team_name),
+      fullName: str(row.full_name),
+      profileId: str(row.profile_id),
+      roleLabel: strOrNull(row.role_label),
+      teamLabel: strOrNull(row.team_label),
+    })),
+    nextCursor: strOrNull(raw?.next_cursor),
+  };
+}
+
+/** resolveCommunicationAudiencePreview (§15). Non scrive nulla. */
+export async function resolveCommunicationAudience(clubId: string, intent: AudienceIntent): Promise<AudiencePreview> {
+  const raw = await callRpc<Raw | null>("resolve_communication_audience_preview", {
+    p_club_id: clubId,
+    p_mode: intent.mode,
+    p_person_ids: intent.mode === "society" ? [] : intent.personIds,
+    p_team_ids: intent.mode === "society" ? [] : intent.teamIds,
+  });
+
+  return mapPreview(raw);
+}
+
+/**
+ * sendCommunication (§20). Un errore di rete o sconosciuto qui NON dice che
+ * l'invio è fallito (§21): il chiamante recupera l'esito con la stessa
+ * chiave prima di qualsiasi altro tentativo.
+ */
+export async function sendCommunication(input: SendCommunicationInput): Promise<SendCommunicationResult> {
+  const raw = await callRpc<Raw | null>("send_communication", {
+    p_attachment_ids: input.attachmentIds,
+    p_audience_token: input.audienceToken,
+    p_body: input.body,
+    p_club_id: input.clubId,
+    p_mode: input.intent.mode,
+    p_operation_key: input.operationKey,
+    p_person_ids: input.intent.mode === "society" ? [] : input.intent.personIds,
+    p_shareable: input.shareable,
+    p_source: input.source,
+    p_team_ids: input.intent.mode === "society" ? [] : input.intent.teamIds,
+    p_title: input.title,
+  });
+
+  if (raw?.status === "audience_changed") {
+    return { preview: mapPreview(raw.preview), status: "audience_changed" };
+  }
+
+  const communicationId = str(raw?.communication_id);
+
+  if (raw?.status !== "sent" || !communicationId) {
+    throw new CommunicationsError("UNKNOWN", "SEND_RESULT_MALFORMED");
+  }
+
+  return {
+    communicationId,
+    recipientCount: num(raw.recipient_count),
+    replayed: raw.replayed === true,
+    status: "sent",
+  };
+}
+
+/** getCommunicationSendResult (§21): solo per lo stesso actor. */
+export async function fetchCommunicationSendResult(operationKey: string): Promise<SendOutcomeLookup> {
+  const raw = await callRpc<Raw | null>("fetch_communication_send_result", { p_operation_key: operationKey });
+
+  if (raw?.status === "sent" && str(raw.communication_id)) {
+    return { clubId: str(raw.club_id), communicationId: str(raw.communication_id), status: "sent" };
+  }
+
+  return { status: "not_found" };
+}
+
+// ── Allegati (§11) ─────────────────────────────────────────────────────────
+
+export type AttachmentErrorCode = "format" | "too_large" | "upload_failed" | "picker_failed";
+
+export class CommunicationAttachmentError extends Error {
+  code: AttachmentErrorCode;
+
+  constructor(code: AttachmentErrorCode) {
+    super(code);
+    this.code = code;
+    this.name = "CommunicationAttachmentError";
+  }
+}
+
+export type PickedCommunicationFile = {
+  fileName: string;
+  mimeType: string | null;
+  sizeBytes: number | null;
+  uri: string;
+};
+
+const EXTENSION_BY_MIME: Record<string, string> = {
+  "application/pdf": "pdf",
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
+
+const MIME_BY_EXTENSION: Record<string, string> = {
+  jpeg: "image/jpeg",
+  jpg: "image/jpeg",
+  pdf: "application/pdf",
+  png: "image/png",
+  webp: "image/webp",
+};
+
+/** MIME dichiarato o, in mancanza, dall'estensione; null se non ammesso. */
+export function attachmentMimeOf(file: Pick<PickedCommunicationFile, "fileName" | "mimeType">, limits: CommunicationLimits): string | null {
+  const declared = file.mimeType?.toLowerCase() ?? null;
+  const fromExtension = MIME_BY_EXTENSION[file.fileName.split(".").pop()?.toLowerCase() ?? ""] ?? null;
+  const mime = declared && declared !== "application/octet-stream" ? declared : fromExtension;
+
+  return mime && limits.attachmentMimeTypes.includes(mime) ? mime : null;
+}
+
+/** Controllo prima dell'upload (§11): formato e peso dai limiti centrali. */
+export function attachmentPrecheck(file: PickedCommunicationFile, limits: CommunicationLimits): AttachmentErrorCode | null {
+  if (!attachmentMimeOf(file, limits)) {
+    return "format";
+  }
+
+  if (file.sizeBytes !== null && file.sizeBytes > limits.attachmentMaxBytes) {
+    return "too_large";
+  }
+
+  return null;
+}
+
+/**
+ * Carica e registra (§11). Nessuna Communication nasce qui: il file resta
+ * privato al suo autore finché un invio non lo collega.
+ */
+export async function uploadCommunicationAttachment(input: {
+  assetId: string;
+  clubId: string;
+  file: PickedCommunicationFile;
+  limits: CommunicationLimits;
+}): Promise<UploadedCommunicationAttachment> {
+  const precheck = attachmentPrecheck(input.file, input.limits);
+  const mime = attachmentMimeOf(input.file, input.limits);
+
+  if (precheck || !mime) {
+    throw new CommunicationAttachmentError(precheck ?? "format");
+  }
+
+  let body: ArrayBuffer;
+
+  try {
+    body = await (await fetch(input.file.uri)).arrayBuffer();
+  } catch {
+    throw new CommunicationAttachmentError("upload_failed");
+  }
+
+  if (body.byteLength > input.limits.attachmentMaxBytes) {
+    throw new CommunicationAttachmentError("too_large");
+  }
+
+  const path = `${input.clubId}/${input.assetId}.${EXTENSION_BY_MIME[mime]}`;
+  const { error } = await supabase.storage.from(COMMUNICATION_ATTACHMENTS_BUCKET).upload(path, body, {
+    contentType: mime,
+    upsert: false,
+  });
+
+  /* Un retry dello stesso asset trova l'oggetto già caricato: si registra. */
+  if (error && !/already exists|duplicate/i.test(error.message)) {
+    throw new CommunicationAttachmentError(/size|large/i.test(error.message) ? "too_large" : "upload_failed");
+  }
+
+  let raw: Raw | null;
+
+  try {
+    raw = await callRpc<Raw | null>("register_communication_attachment", {
+      p_asset_id: input.assetId,
+      p_club_id: input.clubId,
+      p_file_name: input.file.fileName,
+    });
+  } catch (rpcError) {
+    const detail = toCommunicationsError(rpcError).detail ?? "";
+
+    throw new CommunicationAttachmentError(
+      detail.includes("FORMAT") ? "format" : detail.includes("TOO_LARGE") ? "too_large" : "upload_failed",
+    );
+  }
+
+  const assetId = str(raw?.asset_id);
+  const storagePath = str(raw?.storage_path);
+
+  if (!assetId || !storagePath) {
+    throw new CommunicationAttachmentError("upload_failed");
+  }
+
+  return {
+    assetId,
+    fileName: str(raw?.file_name),
+    mimeType: str(raw?.mime_type),
+    sizeBytes: num(raw?.size_bytes),
+    storagePath,
+  };
 }

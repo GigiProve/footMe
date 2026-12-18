@@ -9,7 +9,7 @@
  * `MESSAGING_QK.communications(profileId)`: la riconciliazione di Messaggi
  * (foreground, realtime) lo invalida già.
  */
-import type { CommunicationFilter } from "./communications-types";
+import type { AudienceIntent, CommunicationFilter } from "./communications-types";
 
 export const COMMUNICATIONS_QK = {
   mine: (profileId: string) => ["communications", profileId] as const,
@@ -25,4 +25,25 @@ export const COMMUNICATIONS_QK = {
     ["society-communications", actorId, clubId, "detail", communicationId] as const,
   /** Tutte le Società dell'actor: un read personale può cambiare le Letture (§17). */
   societyAll: (actorId: string) => ["society-communications", actorId] as const,
+  /**
+   * DAS-REV-37 §24: il composer ha una famiglia propria, per account e
+   * Società. Una revoca la rimuove intera; un cambio di account non la
+   * eredita. La preview porta l'intento normalizzato: una risposta lenta di
+   * un intento precedente finisce sotto un'altra chiave (§15, QA-040).
+   */
+  publishers: (actorId: string) => ["communication-compose", actorId, "publishers"] as const,
+  compose: (actorId: string, clubId: string) => ["communication-compose", actorId, clubId] as const,
+  composeContext: (actorId: string, clubId: string) => ["communication-compose", actorId, clubId, "context"] as const,
+  composePeople: (actorId: string, clubId: string, query: string, teamIds: readonly string[]) =>
+    ["communication-compose", actorId, clubId, "people", query, [...teamIds].sort().join(",")] as const,
+  composePreview: (actorId: string, clubId: string, intent: AudienceIntent) =>
+    [
+      "communication-compose",
+      actorId,
+      clubId,
+      "preview",
+      intent.mode,
+      intent.mode === "society" ? "" : [...intent.teamIds].sort().join(","),
+      intent.mode === "society" ? "" : [...intent.personIds].sort().join(","),
+    ] as const,
 } as const;

@@ -6,9 +6,10 @@
  * lettore o activity: la Dashboard non è una Inbox (§19, QA-050). Stessa
  * forma del Centro Gruppi (testata, ricerca, stati Dashboard).
  *
- * Nessun «Crea comunicazione»: il composer è della DAS-REV-37 e §12 vieta
- * CTA morte, disabilitate decorative o pagine «Prossimamente». Con la 37 il
- * Centro aggiungerà la CTA alla route canonica, condizionata da capability.
+ * «Crea comunicazione» (DAS-REV-37 §5) apre il composer condiviso con la
+ * Società contestuale, nella stessa posizione della CTA del Centro Gruppi.
+ * Compare solo se il server dice che l'actor può inviare (`can_send`): senza
+ * capability è assente, mai disabilitata.
  *
  * Vive nello Stack della tab Dashboard: bottom navigation con Dashboard
  * selezionata (§12).
@@ -21,7 +22,7 @@ import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/r
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { colors, spacing } from "../../../theme/tokens";
-import { AppText, SearchField } from "../../../ui";
+import { AppText, Button, SearchField } from "../../../ui";
 import { useSession } from "../../auth/use-session";
 import { STALE_MS } from "../../dashboard/cache/freshness-policy";
 import {
@@ -35,7 +36,7 @@ import { useDashboardIdentity } from "../../dashboard/identity/use-dashboard-ide
 import { PositionsCenterHeader } from "../../dashboard/positions/components/PositionsCenterHeader";
 import { useDashboardConnection } from "../../dashboard/state/use-dashboard-connection";
 import { trackSocietyCommunicationsCenterOpened } from "../communications-analytics";
-import { COMMUNICATIONS_COPY } from "../communications-copy";
+import { COMMUNICATIONS_COPY, COMPOSE_COPY } from "../communications-copy";
 import { COMMUNICATIONS_QK } from "../communications-keys";
 import {
   centerBodyState,
@@ -46,7 +47,7 @@ import {
 } from "../communications-presentation";
 import { COMMUNICATIONS_HREFS } from "../communications-routes";
 import { fetchSocietyCommunicationsPage, isAccessDeniedError } from "../communications-service";
-import type { CommunicationCursor, CommunicationsPage, SocietyCommunicationRow } from "../communications-types";
+import type { CommunicationCursor, SocietyCommunicationRow, SocietyCommunicationsPage } from "../communications-types";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -98,9 +99,9 @@ export function SocietyCommunicationsCenterScreen() {
   }, [search]);
 
   const list = useInfiniteQuery<
-    CommunicationsPage<SocietyCommunicationRow>,
+    SocietyCommunicationsPage,
     Error,
-    InfiniteData<CommunicationsPage<SocietyCommunicationRow>, CommunicationCursor | null>,
+    InfiniteData<SocietyCommunicationsPage, CommunicationCursor | null>,
     readonly unknown[],
     CommunicationCursor | null
   >({
@@ -116,6 +117,10 @@ export function SocietyCommunicationsCenterScreen() {
 
   const rows = uniqueCommunications(list.data?.pages.flatMap((page) => page.items) ?? []);
   const revoked = isAccessDeniedError(list.error);
+  const canSend = list.data?.pages[0]?.canSend === true;
+  const startCreate = () => {
+    if (clubId) router.push(COMMUNICATIONS_HREFS.compose("dashboard", clubId) as never);
+  };
 
   useEffect(() => {
     trackSocietyCommunicationsCenterOpened();
@@ -232,17 +237,17 @@ export function SocietyCommunicationsCenterScreen() {
     );
   }
 
-  /* §19: vuoto senza CTA finché la 37 non esiste. */
+  /* DAS-REV-37 §5: il vuoto vero porta la CTA nel corpo, solo a chi può inviare. */
   if (body === "empty") {
     return shell(
       <DashboardGlobalEmpty
         copy={{
-          actionLabel: "",
+          actionLabel: COMPOSE_COPY.createCommunication,
           body: COMMUNICATIONS_COPY.centerEmptyBody,
           icon: "megaphone-outline",
           title: COMMUNICATIONS_COPY.centerEmptyTitle,
         }}
-        onAction={null}
+        onAction={canSend ? startCreate : null}
       />,
     );
   }
@@ -250,6 +255,17 @@ export function SocietyCommunicationsCenterScreen() {
   const listHeader = (
     <View>
       {connection === "offline" ? <DashboardOfflineNotice /> : null}
+      {canSend ? (
+        <Button
+          fullWidth
+          label={`+ ${COMPOSE_COPY.createCommunication}`}
+          onPress={startCreate}
+          size="md"
+          style={styles.headerCta}
+          testID="society-communications-create"
+          variant="primary"
+        />
+      ) : null}
       <SearchField
         onChangeText={setSearch}
         onClear={() => setSearch("")}
@@ -343,6 +359,10 @@ const styles = StyleSheet.create({
   rowText: {
     flex: 1,
     gap: spacing[4],
+  },
+  headerCta: {
+    marginBottom: spacing[4],
+    marginTop: spacing[8],
   },
   search: {
     marginBottom: spacing[8],

@@ -131,6 +131,9 @@ export const DASHBOARD_CAPABILITIES = [
   // gli avvisi interamente dentro le sue squadre: lo decide il server.
   "communications_view",
   "communications_reads_view",
+  // DAS-REV-37 §7: creare e inviare (composer). Richiede la consultazione; lo
+  // scope di squadra limita squadre e persone selezionabili, mai «Tutta la Società».
+  "communications_send",
   // HOM-12 §11–§12: bloccare un profilo COME la Società è un potere esplicito, mai
   // implicito nell'essere amministratore. Il titolare lo ha di suo (D3); il controllo
   // «Bloccare profili» del catalogo DAS-REV-14 lo concede ad altri (il client invia

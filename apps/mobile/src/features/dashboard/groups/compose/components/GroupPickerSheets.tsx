@@ -2,7 +2,9 @@
  * Sheet del wizard «Crea gruppo» (DAS-REV-32 §12, §15; PNG 06 e 09).
  *
  * - «Crea gruppo per»: Società preliminare da Messaggi. Selezione singola e
- *   «Continua»; non è uno dei tre step (§12).
+ *   «Continua»; non è uno dei tre step (§12). Lo stesso selector serve il
+ *   composer Comunicazioni (DAS-REV-37 §6, «Crea comunicazione per»): cambia
+ *   solo la copy.
  * - «Seleziona squadra»: Team reali dal server in ordine server, più «Nessuna
  *   squadra» solo se l'actor può creare a livello societario (§15). Nessun
  *   elenco locale di squadre.
@@ -20,15 +22,23 @@ type SocietySheetProps = {
   contexts: readonly GroupCreateContext[];
   onClose: () => void;
   onConfirm: (clubId: string) => void;
+  supporting?: string;
+  title?: string;
 };
 
-export function GroupSocietySheet({ contexts, onClose, onConfirm }: SocietySheetProps) {
+export function GroupSocietySheet({
+  contexts,
+  onClose,
+  onConfirm,
+  supporting = GROUPS_COPY.createForSupporting,
+  title = GROUPS_COPY.createFor,
+}: SocietySheetProps) {
   const [chosen, setChosen] = useState<string | null>(null);
 
   return (
-    <BottomSheet onClose={onClose} title={GROUPS_COPY.createFor} visible>
+    <BottomSheet onClose={onClose} title={title} visible>
       <AppText color="neutralMuted" style={styles.supporting} variant="bodySm">
-        {GROUPS_COPY.createForSupporting}
+        {supporting}
       </AppText>
       <ScrollView accessibilityRole="radiogroup" style={styles.list}>
         {contexts.map((context) => {

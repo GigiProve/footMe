@@ -36,3 +36,55 @@ export function trackSocietyCommunicationsCenterOpened(): void {
 export function trackSocietyCommunicationDetailOpened(canSeeReads: boolean): void {
   trackEvent("society_communication_detail_opened", { can_see_reads: canSeeReads });
 }
+
+// ── DAS-REV-37 §26 ─────────────────────────────────────────────────────────
+// Mai titolo, corpo, nomi, ricerche, file o ID di profili: solo fatti.
+
+export type CommunicationAudienceType = "whole_society" | "teams" | "people" | "mixed";
+
+export function trackCommunicationCreateStarted(source: "dashboard" | "messages"): void {
+  trackEvent("communication_create_started", { source });
+}
+
+export function trackCommunicationCreateStepCompleted(source: "dashboard" | "messages", step: 1 | 2): void {
+  trackEvent("communication_create_step_completed", { source, step });
+}
+
+export function trackCommunicationAudienceChanged(source: "dashboard" | "messages"): void {
+  trackEvent("communication_audience_changed", { source });
+}
+
+export function trackCommunicationSendStarted(input: {
+  audienceType: CommunicationAudienceType;
+  hasAttachments: boolean;
+  shareable: boolean;
+  source: "dashboard" | "messages";
+}): void {
+  trackEvent("communication_send_started", {
+    audience_type: input.audienceType,
+    has_attachments: input.hasAttachments,
+    shareable: input.shareable,
+    source: input.source,
+  });
+}
+
+/** `recovered` = esito recuperato dopo una risposta persa (§21), non un secondo invio. */
+export function trackCommunicationSent(input: {
+  audienceType: CommunicationAudienceType;
+  hasAttachments: boolean;
+  recovered: boolean;
+  shareable: boolean;
+  source: "dashboard" | "messages";
+}): void {
+  trackEvent("communication_sent", {
+    audience_type: input.audienceType,
+    has_attachments: input.hasAttachments,
+    recovered: input.recovered,
+    shareable: input.shareable,
+    source: input.source,
+  });
+}
+
+export function trackCommunicationSendFailed(source: "dashboard" | "messages", category: string): void {
+  trackEvent("communication_send_failed", { category, source });
+}
